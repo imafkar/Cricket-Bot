@@ -1,0 +1,203 @@
+// Lobby state: who is in, which side, who captains. No Discord calls here.
+const crypto = require("node:crypto");
+const config = require("../config");
+const db = require("../database/db");
+const { autoAssignRoles } = require("./roleManager");
+const { allPlayers, findPlayer, teamOf, sideOf, other } = require("./players");
+
+const lobbies = new Map();   // channelId -> lobby being set up or played
+const finished = new Map();  // channelId -> last completed lobby, for rematches
+
+function createLobby({ guildId, channelId, hostId }) {
+    const lobby = {
+        id: crypto.randomBytes(4).toString("hex"),
+        guildId, channelId, hostId, messageId: null, cardId: null,
+        teamA: [], teamB: [], teamAName: "Team A", teamBName: "Team B",
+        captainA: null, captainB: null, captainASet: false, captainBSet: false,
+        overs: null, difficulty: "normal", dm: false, quick: false,
+        toss: null, started: false, match: null,
+        expiresAt: Date.now() + config.LOBBY_TIMEOUT_MS
+    };
+    lobbies.set(channelId, lobby);
+    return lobby;
+}
+
+const isCurrent = lobby => lobbies.get(lobby.channelId) === lobby;
+
+function remember(lobby) {
+    const ended = lobby.finishedAt;
+    finished.set(lobby.channelId, lobby);
+    setTimeout(() => {
+        if (finished.get(lobby.channelId) === lobby && lobby.finishedAt === ended)
+            finished.delete(lobby.channelId);
+    }, Math.max(1, config.FINISHED_TTL_MS - (Date.now() - ended))).unref();
+}
+
+function save(lobby) {
+    if (!isCurrent(lobby)) return;
+    db.saveLobby(lobby.channelId, lobby);
+}
+
+function release(lobby, committed = false) {
+    if (!isCurrent(lobby)) return;
+    if (!committed) db.deleteLobby(lobby.channelId);
+    lobbies.delete(lobby.channelId);
+}
+
+/** After any roster change: rebuild roles, and make sure each captain plays for their own team. */
+function settle(lobby) {
+    lobby.plans = {};
+    if (lobby.mode === "duel") return;
+    for (const side of ["A", "B"]) {
+        const team = teamOf(lobby, side), key = `captain${side}`;
+        autoAssignRoles(team);
+        const current = team.find(p => p.id === lobby[key]);
+        if (!current) lobby[`${key}Set`] = false;
+        // A chosen captain stays. Otherwise the first human leads, or a bot if there's nobody else.
+        if (!lobby[`${key}Set`]) {
+            const pick = (current && !current.isBot && current) || team.find(p => !p.isBot) || team[0];
+            lobby[key] = pick?.id || null;
+        }
+    }
+    // An unfinished toss may be waiting on somebody who has just moved.
+    if (lobby.toss && !lobby.toss.decision) lobby.toss = null;
+}
+
+let lastJoin = 0; // always increasing, so the longest-waiting player is never in doubt
+function makePlayer({ id, name, username = name, isBot = false, filler = false }) {
+    return { id, name, username, isBot, filler, auto: false, role: null, manualRole: false, joinedAt: (lastJoin = Math.max(Date.now(), lastJoin + 1)) };
+}
+
+function addPlayer(lobby, info) {
+    if (findPlayer(lobby, info.id)) return { error: "You're already in this lobby." };
+    const player = makePlayer(info);
+
+    // A person takes the seat of a bot that was only filling a gap.
+    if (!player.isBot) {
+        const side = ["A", "B"]
+            .filter(s => teamOf(lobby, s).some(p => p.filler))
+            .sort((a, b) => humans(teamOf(lobby, a)) - humans(teamOf(lobby, b)))[0];
+        if (side) {
+            const team = teamOf(lobby, side);
+            team[team.findIndex(p => p.filler)] = player;
+            settle(lobby);
+            return { player, side };
+        }
+    }
+    const side = lobby.teamA.length <= lobby.teamB.length ? "A" : "B";
+    if (teamOf(lobby, side).length >= config.MAX_TEAM) return { error: "The lobby is full." };
+    teamOf(lobby, side).push(player);
+    settle(lobby);
+    return { player, side };
+}
+
+const humans = team => team.filter(p => !p.isBot).length;
+
+function addBot(lobby, side = null, filler = false) {
+    let n = 1;
+    while (findPlayer(lobby, `BOT_${n}`)) n++;
+    const target = side || (lobby.teamA.length <= lobby.teamB.length ? "A" : "B");
+    if (teamOf(lobby, target).length >= config.MAX_TEAM) return false;
+    teamOf(lobby, target).push(makePlayer({ id: `BOT_${n}`, name: `Bot ${n}`, isBot: true, filler }));
+    settle(lobby);
+    return true;
+}
+
+/** Top both teams up with bots, to `size` a side or the bigger team's size. */
+function fill(lobby, size = 0) {
+    const target = Math.min(config.MAX_TEAM, Math.max(config.MIN_TEAM, size, lobby.teamA.length, lobby.teamB.length));
+    let added = 0;
+    for (const side of ["A", "B"]) {
+        while (teamOf(lobby, side).length < target && addBot(lobby, side, true)) added++;
+    }
+    return added;
+}
+
+function removePlayer(lobby, id) {
+    lobby.teamA = lobby.teamA.filter(p => p.id !== id);
+    lobby.teamB = lobby.teamB.filter(p => p.id !== id);
+    settle(lobby);
+    if (lobby.hostId === id) {
+        const next = allPlayers(lobby).filter(p => !p.isBot).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+        lobby.hostId = next?.id || null;
+    }
+}
+
+function swapPlayers(lobby, id1, id2) {
+    const s1 = sideOf(lobby, id1), s2 = sideOf(lobby, id2);
+    const t1 = teamOf(lobby, s1), t2 = teamOf(lobby, s2);
+    const i1 = t1.findIndex(p => p.id === id1), i2 = t2.findIndex(p => p.id === id2);
+    [t1[i1], t2[i2]] = [t2[i2], t1[i1]];
+    // Two captains swapping sides simply trade teams.
+    const c1 = lobby[`captain${s1}`], c2 = lobby[`captain${s2}`];
+    if (s1 !== s2 && c1 === id1 && c2 === id2) {
+        lobby[`captain${s1}`] = id2;
+        lobby[`captain${s2}`] = id1;
+    }
+    settle(lobby);
+}
+
+/** Move to the other side. Trades places with a bot there if it can. */
+function switchSide(lobby, id) {
+    const from = sideOf(lobby, id), to = other(from);
+    const target = teamOf(lobby, to), bot = target.find(p => p.isBot);
+    if (bot) { swapPlayers(lobby, id, bot.id); return true; }
+    if (target.length >= config.MAX_TEAM || target.length > teamOf(lobby, from).length) return false;
+    const team = teamOf(lobby, from);
+    target.push(...team.splice(team.findIndex(p => p.id === id), 1));
+    settle(lobby);
+    return true;
+}
+
+function shuffleTeams(lobby) {
+    const mix = list => {
+        for (let i = list.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [list[i], list[j]] = [list[j], list[i]];
+        }
+        return list;
+    };
+    // Deal people out first, then bots, so both sides get a fair share of each.
+    const everyone = [...mix(allPlayers(lobby).filter(p => !p.isBot)), ...mix(allPlayers(lobby).filter(p => p.isBot))];
+    for (const p of everyone) { p.role = null; p.manualRole = false; }
+    lobby.teamA = everyone.filter((_, i) => i % 2 === 0);
+    lobby.teamB = everyone.filter((_, i) => i % 2 === 1);
+    lobby.captainASet = lobby.captainBSet = false;
+    settle(lobby);
+}
+
+function setCaptain(lobby, id) {
+    const side = sideOf(lobby, id);
+    lobby[`captain${side}`] = id;
+    lobby[`captain${side}Set`] = true;
+    settle(lobby);
+    return side;
+}
+
+/** What still has to happen before the match can start. */
+function readiness(lobby) {
+    const teams = lobby.mode === "duel" ? lobby.teamA.length === 1 && lobby.teamB.length === 1 :
+        lobby.teamA.length >= config.MIN_TEAM && lobby.teamB.length >= config.MIN_TEAM;
+    const overs = Number.isInteger(lobby.overs);
+    const toss = Boolean(lobby.toss?.decision);
+    return { teams, overs, toss, all: teams && overs && toss };
+}
+
+/** Same people, same teams, fresh match. */
+function rematchLobby(old, hostId) {
+    const lobby = createLobby({ guildId: old.guildId, channelId: old.channelId, hostId });
+    for (const key of ["teamAName", "teamBName", "captainA", "captainB", "captainASet", "captainBSet", "overs", "difficulty", "dm", "mode", "target"]) {
+        lobby[key] = old[key];
+    }
+    const copy = p => ({ ...p, auto: false, autoUsed: false });
+    lobby.teamA = old.teamA.map(copy);
+    lobby.teamB = old.teamB.map(copy);
+    settle(lobby);
+    lobby.plans = structuredClone(old.plans || {});
+    return lobby;
+}
+
+module.exports = {
+    lobbies, finished, remember, createLobby, isCurrent, save, release, settle, addPlayer, addBot, fill, removePlayer,
+    swapPlayers, switchSide, shuffleTeams, setCaptain, readiness, rematchLobby
+};

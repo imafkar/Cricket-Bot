@@ -1,0 +1,29 @@
+{
+  "name": "cricketbot",
+  "version": "3.1.1",
+  "description": "Mid Wicket: a hand-cricket bot for Discord",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test tests/*.test.js",
+    "stress": "node tests/stress.js",
+    "samples": "node tests/samples.js",
+    "backup": "node database/backup.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "discord.js": "^14.29.0",
+    "dotenv": "^18.0.10"
+  },
+  "optionalDependencies": {
+    "@napi-rs/canvas": "^1.2.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

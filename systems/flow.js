@@ -1,0 +1,671 @@
+// Runs a match in Discord: asks for numbers, waits, scores the ball, updates the card.
+const config = require("../config");
+const db = require("../database/db");
+const engine = require("./engine");
+const bots = require("./bots");
+const store = require("./lobbies");
+const discord = require("./discord");
+const views = require("../utils/views");
+const say = require("../utils/commentary");
+const { findPlayer, allPlayers, isAuto, teamName, other, sideOf, captainOf } = require("./players");
+const { safe, relative } = require("../utils/format");
+
+// Timers and queues live here, never on the lobby, so a lobby can be saved as plain JSON.
+const runtimes = new WeakMap();
+function rt(lobby) {
+    if (!runtimes.has(lobby)) runtimes.set(lobby, { timer: null, reminder: null, nudgeId: null, chatter: 0, draws: 0, pinged: new Set(), queue: Promise.resolve(), failures: 0 });
+    return runtimes.get(lobby);
+}
+
+const live = lobby => store.isCurrent(lobby) && lobby.match?.status === "LIVE";
+
+function clearTimers(lobby) {
+    const r = rt(lobby);
+    clearTimeout(r.timer);
+    clearTimeout(r.reminder);
+    r.timer = r.reminder = null;
+    if (r.nudgeId) { discord.remove(lobby, r.nudgeId); r.nudgeId = null; }
+}
+
+/** Run a step. If it fails, the match pauses with a Resume button rather than dying. */
+async function guard(lobby, step) {
+    try { await step(); }
+    catch (error) {
+        console.error("Match step failed:", error);
+        if (live(lobby)) await pause(lobby, "A match update failed. Retry when the service is available.").catch(e => console.error("Could not pause:", e));
+    }
+}
+function after(lobby, ms, step) {
+    const r = rt(lobby);
+    clearTimeout(r.timer);
+    r.timer = setTimeout(() => guard(lobby, step), ms);
+}
+
+// ------------------------------------
+// THE LIVE CARD
+// ------------------------------------
+
+/** Card updates run one at a time, and an update that is already out of date is skipped. */
+function showCard(lobby, { fresh = false } = {}) {
+    const r = rt(lobby), turn = ++r.draws;
+    r.queue = r.queue.then(async () => {
+        if (!["LIVE", "PAUSED"].includes(lobby.match?.status) || !store.isCurrent(lobby)) return true;
+        if (!fresh && turn !== r.draws && lobby.cardId) return true;
+        const payload = views.matchCard(lobby);
+        const deliver = id => discord.liveCard(lobby, id, payload, r, () => views.matchCard(lobby,false));
+        // Edits don't notify anyone, so somebody who is newly needed gets a new card.
+        const mentioned = payload.content.match(/\d+/g) || [];
+        const unseen = mentioned.some(id => !r.pinged.has(id));
+        if (lobby.cardId && !fresh && !unseen && r.chatter < config.REPOST_AFTER_MESSAGES) {
+            if (await deliver(lobby.cardId)) return true;
+        }
+        const old = lobby.cardId;
+        const sent = await deliver(null);
+        if (!sent) return false;
+        lobby.cardId = sent.id;
+        for (const id of mentioned) r.pinged.add(id);
+        r.chatter = 0;
+        if (old) await discord.remove(lobby, old);
+        store.save(lobby);
+        return true;
+    }).catch(error => { console.error("Could not draw the match card:", error); return false; });
+    return r.queue;
+}
+
+/** Take the live card away, for example at the end of an innings. */
+function retireCard(lobby) {
+    const r = rt(lobby);
+    ++r.draws;
+    r.queue = r.queue.then(async () => {
+        const id = lobby.cardId;
+        lobby.cardId = null;
+        r.pinged.clear();
+        await discord.remove(lobby, id);
+        return true;
+    }).catch(error => { console.error("Could not close the match card:", error); return false; });
+    return r.queue;
+}
+
+// ------------------------------------
+// CAPTAINS' CHOICES
+// ------------------------------------
+
+/**
+ * Show dropdowns on the match card and wait for the captains.
+ * wanted = [{ kind: "openers" | "batter" | "bowler", replaces? }]
+ * Returns false when there is nothing to ask: a bot captain, one option, or a captain who keeps missing.
+ */
+async function askCaptains(lobby, wanted, { ms, fresh = false }) {
+    const match = lobby.match, inn = engine.cur(match);
+    const tasks = wanted.filter(t => t.kind === "bowler" ? !inn.rotation : !inn.plannedBat).map(({ kind, replaces = null }) => {
+        const side = kind === "bowler" ? inn.bowling : inn.batting;
+        const options = kind === "openers" ? inn.order
+            : kind === "bowler" ? engine.bowlerOptions(inn)
+            : [replaces, ...engine.availableBatters(inn)];
+        return { kind, side, replaces, options, captain: captainOf(lobby, side), done: false };
+    }).filter(t => {
+        const captain = findPlayer(lobby, t.captain);
+        return captain && !isAuto(captain) && inn.missedChoices[t.side] < 2 && t.options.length > (t.kind === "openers" ? 2 : 1);
+    });
+    if (!tasks.length || !live(lobby)) return false;
+
+    match.pending = null;
+    const choice = match.choice = { id: ++match.ballSeq, tasks, deadline: Date.now() + ms };
+    await displayChoice(lobby, choice, ms, fresh);
+    return true;
+}
+
+async function displayChoice(lobby, choice, ms, fresh = true) {
+    clearTimers(lobby);
+    choice.ms = ms;
+    choice.deadline = Date.now() + ms;
+    store.save(lobby);
+    const shown = await showCard(lobby, { fresh });
+    if (!live(lobby) || lobby.match.choice !== choice) return;
+    if (!shown) return retryCard(lobby, () => displayChoice(lobby, choice, ms));
+    rt(lobby).failures = 0;
+    after(lobby, ms, () => closeChoice(lobby, choice, true));
+}
+
+async function closeChoice(lobby, choice, timedOut) {
+    const match = lobby.match;
+    if (!live(lobby) || match.choice !== choice) return;
+    clearTimers(lobby);
+    match.choice = null;
+    if (timedOut) for (const t of choice.tasks) if (!t.done) engine.cur(match).missedChoices[t.side]++;
+    await betweenBalls(lobby);
+}
+
+/** A captain used a dropdown. id = "auto" leaves the choice to the bot. */
+function choose(lobby, userId, kind, ids, choiceId = lobby.match?.choice?.id) {
+    const match = lobby.match, choice = match?.choice;
+    if (!live(lobby) || !choice || choice.id !== choiceId) return { error: "That choice has already been made." };
+    const task = choice.tasks.find(t => t.kind === kind && !t.done);
+    if (!task) return { error: "That choice has already been made." };
+    if (task.captain !== userId) return { error: `Only the ${kind === "bowler" ? "bowling" : "batting"} captain can choose this.` };
+    const inn = engine.cur(match);
+    if (ids[0] !== "auto") {
+        const ok = kind === "openers" ? engine.chooseOpeners(inn, ids)
+            : kind === "bowler" ? engine.chooseBowler(inn, ids[0])
+            : engine.chooseIncoming(inn, task.replaces, ids[0]);
+        if (!ok) return { error: kind === "openers" ? "Choose exactly two openers." : "That player isn't available." };
+    }
+    task.done = true;
+    inn.missedChoices[task.side] = 0;
+    if (choice.tasks.every(t => t.done)) guard(lobby, () => closeChoice(lobby, choice, false));
+    else { store.save(lobby); guard(lobby, () => showCard(lobby)); }
+    return { ok: true };
+}
+
+const openingChoices = [{ kind: "openers" }, { kind: "bowler" }];
+async function beginInnings(lobby, pause = 0) {
+    if (await askCaptains(lobby, openingChoices, { ms: config.OPENERS_CHOICE_MS, fresh: true })) return;
+    if (pause && live(lobby)) after(lobby, pause, () => nextBall(lobby, { fresh: true }));
+    else await nextBall(lobby, { fresh: true });
+}
+
+// ------------------------------------
+// ONE DELIVERY
+// ------------------------------------
+
+function autoPick(lobby, ball, slot) {
+    const match = lobby.match, inn = engine.cur(match);
+    const id = { bat: inn.striker, bowl: inn.bowler, cBat: inn.striker, cField: ball.fielderId }[slot];
+    const opponent = slot === "bat" ? inn.bowler : inn.striker;
+    const history = match.histories?.[slot === "bat" ? "bowl" : "bat"]?.[opponent];
+    return bots.choose(slot, engine.rangeFor(findPlayer(lobby, id), slot), {
+        difficulty: lobby.difficulty, opponentPicks: history || [],
+        need: match.target == null ? null : match.target - inn.score,
+        left: match.maxOvers * 6 - inn.balls,
+        wickets: (match.maxWickets ?? inn.order.length - 1) - inn.wickets,
+        batterMax: engine.rangeFor(findPlayer(lobby, inn.striker), "bat").max
+    });
+}
+
+function slotsOf(lobby, ball) {
+    const inn = engine.cur(lobby.match);
+    return ball.phase === "CATCH"
+        ? [["cBat", inn.striker], ["cField", ball.fielderId]]
+        : [["bat", inn.striker], ["bowl", inn.bowler]];
+}
+const isReady = (lobby, ball) => slotsOf(lobby, ball).every(([slot]) => ball[slot] !== null);
+
+/** Fill in bot numbers, then either wait for people or carry on. */
+async function openPhase(lobby, ball, { fresh, delay }) {
+    const r = rt(lobby);
+    clearTimers(lobby);
+    for (const [slot, id] of slotsOf(lobby, ball)) {
+        if (ball[slot] === null && isAuto(findPlayer(lobby, id))) ball[slot] = autoPick(lobby, ball, slot);
+    }
+    if (isReady(lobby, ball)) {
+        ball.locked = true;
+        ball.resolveAt = Date.now() + delay;
+        store.save(lobby);
+        if (!(await showCard(lobby, { fresh }))) return cardFailed(lobby, ball);
+        r.failures = 0;
+        if (live(lobby) && lobby.match.ball === ball) after(lobby, delay, () => resolve(lobby, ball));
+        return;
+    }
+    ball.resolveAt = null;
+    ball.deadline = Date.now() + config.PICK_TIMEOUT_MS;
+    const phase = ball.phase;
+    store.save(lobby);
+    const visible = await showCard(lobby, { fresh });
+    if (!live(lobby) || lobby.match.ball !== ball || ball.phase !== phase || ball.locked) return;
+    if (!visible) return cardFailed(lobby, ball);
+    const remaining = ball.deadline - Date.now();
+    if (remaining <= 0) return cardFailed(lobby,ball);
+    r.timer = setTimeout(() => guard(lobby, () => timeUp(lobby, ball)), remaining);
+    const remindIn = remaining - (config.PICK_TIMEOUT_MS - config.REMINDER_MS);
+    if (remindIn > 0 && remindIn < remaining) r.reminder = setTimeout(() => guard(lobby, () => nudge(lobby, ball)), remindIn);
+    if (lobby.dm) promptByDM(lobby, ball);
+    r.failures = 0;
+}
+
+/** Discord refused the card. Try again a few times, then pause so nobody loses balls. */
+async function cardFailed(lobby, ball) {
+    if (!live(lobby) || lobby.match.ball !== ball) return;
+    clearTimers(lobby);
+    return retryCard(lobby, () => {
+        if (live(lobby) && lobby.match.ball === ball) return reopen(lobby);
+    });
+}
+
+function retryCard(lobby, retry) {
+    const r = rt(lobby);
+    if (++r.failures > config.MAX_RETRIES) {
+        r.failures = 0;
+        return pause(lobby, "Discord could not display the match. Check channel permissions and resume.");
+    }
+    after(lobby, config.RETRY_MS, retry);
+}
+
+// Only announce a specific next delivery once a catch and captain choices
+// have settled. One timer drives the same card, with no pick buttons yet.
+async function betweenBalls(lobby, fresh = false) {
+    const m = lobby.match;
+    if (!live(lobby) || m.ball || m.choice || m.nextAt) return;
+    const inn = engine.cur(m);
+    const bothAuto = [inn.striker,inn.bowler].every(id => isAuto(findPlayer(lobby,id)));
+    if (!inn.balls || !config.NEXT_BALL_MS || bothAuto) return nextBall(lobby,{fresh});
+    m.pending = null;
+    m.nextAt = Date.now() + config.NEXT_BALL_MS;
+    store.save(lobby);
+    await tick(lobby, m.nextAt, fresh);
+}
+
+async function tick(lobby, deadline, fresh = false) {
+    const active = () => live(lobby) && lobby.match.nextAt === deadline && !lobby.match.ball && !lobby.match.choice;
+    if (!active()) return;
+    if (Date.now() >= deadline) return nextBall(lobby,{fresh});
+    const ok = await showCard(lobby,{fresh});
+    if (!active()) return;
+    const left = deadline - Date.now();
+    if (!ok || left <= 0) return nextBall(lobby,{fresh:!ok});
+    // Anchor each tick to the absolute deadline so network time doesn't add up.
+    after(lobby,(left % 1000) || 1000,()=>tick(lobby,deadline));
+}
+
+async function nextBall(lobby, { fresh = false } = {}) {
+    const match = lobby.match;
+    if (!live(lobby) || match.ball || match.choice) return;
+    match.nextAt = null;
+    match.pending = null;
+    match.ball = { id: ++match.ballSeq, phase: "BALL", bat: null, bowl: null, cBat: null, cField: null, fielderId: null, deadline: null, locked: false };
+    await openPhase(lobby, match.ball, { fresh, delay: config.BOT_BALL_DELAY_MS });
+}
+
+/**
+ * A player picked a number. Checks happen synchronously, so two picks that land together
+ * can only ever finish the ball once.
+ */
+function submit(lobby, userId, n) {
+    const match = lobby.match, ball = match?.ball;
+    if (match?.status === "PAUSED") return { error: "The match is paused. Press **Resume match** first." };
+    if (live(lobby) && match.choice) return { error: "Hold on, the captains are still choosing." };
+    if (live(lobby) && match.nextAt) return { error:"The next ball opens " + relative(match.nextAt) + "." };
+    if (!live(lobby) || !ball) return { error: "No ball is waiting for a number right now." };
+    const mine = slotsOf(lobby, ball).find(([, id]) => id === userId);
+    if (!mine) return { error: ball.phase === "CATCH" ? "Only the batter and the fielder pick for a catch." : "You're not batting or bowling this ball." };
+    const [slot] = mine;
+    if (ball[slot] !== null) return { error: `You've already locked in **${ball[slot]}** for this ball.` };
+    if (ball.locked) return { error: "Too late, that ball has been bowled." };
+    const range = engine.rangeFor(findPlayer(lobby, userId), slot);
+    if (!Number.isInteger(n) || n < range.min || n > range.max) {
+        return { error: slot === "bat" && range.max === 4 ? "BOWL players can bat with **0 to 4** only." : `Pick a number from **${range.min} to ${range.max}**.` };
+    }
+    ball[slot] = n;
+    match.idle = 0;
+    try { store.save(lobby); }
+    catch (error) {
+        ball[slot] = null;
+        guard(lobby, () => pause(lobby, "Storage unavailable. Check the database and resume."));
+        return { error: "Storage unavailable. Your pick was not saved." };
+    }
+    if (isReady(lobby, ball)) {
+        ball.locked = true;
+        clearTimers(lobby);
+        guard(lobby, () => resolve(lobby, ball));
+    } else guard(lobby, () => showCard(lobby));
+    return { ok: true };
+}
+
+async function resolve(lobby, ball) {
+    const match = lobby.match;
+    if (!live(lobby) || match.ball !== ball) return;
+    const inn = engine.cur(match);
+    if (ball.phase === "CATCH") {
+        return finishBall(lobby, ball, { fielderId: ball.fielderId, caught: ball.cBat === ball.cField });
+    }
+    if (engine.outcomeOf(findPlayer(lobby, inn.striker), ball.bat, ball.bowl) !== "CATCH") return finishBall(lobby, ball, null);
+
+    const fielder = engine.pickFielder(lobby, inn);
+    if (!fielder) return finishBall(lobby, ball, { fielderId: null, caught: false });
+    ball.phase = "CATCH";
+    ball.fielderId = fielder.id;
+    ball.locked = false;
+    ball.deadline = null;
+    // A human fielder needs a ping, and only a new message pings.
+    await openPhase(lobby, ball, { fresh: !isAuto(fielder), delay: config.CATCH_DELAY_MS });
+}
+
+async function finishBall(lobby, ball, catchResult) {
+    const match = lobby.match, inn = engine.cur(match);
+    match.ball = null;
+    clearTimers(lobby);
+    const event = engine.applyBall(lobby, match, { bat: ball.bat, bowl: ball.bowl, catchResult });
+
+    const bat = `**${views.name(lobby, event.batterId)}**`, bowl = `**${views.name(lobby, event.bowlerId)}**`;
+    const missed = catchResult && !catchResult.caught;
+    const line = event.wicket ? say.wicket(event.wicket.how, bat, bowl)
+        : missed ? say.drop(bat, bowl)
+        : say.runs(event.runs, bat, bowl);
+    const picks = catchResult?.fielderId && ball.cBat !== null && ball.cField !== null
+        ? `Both played ${ball.bat}. Catch: batter ${ball.cBat}, fielder ${ball.cField}`
+        : `Bat ${ball.bat}  ·  Ball ${ball.bowl}`;
+    const left = match.maxOvers * 6 - inn.balls;
+    const need = match.target - inn.score;
+    const pressure = !event.inningsEnd && match.target && left <= 6
+        ? (left === 1 ? " Final ball! " : " ") + need + " needed off " + left + "." : "";
+    inn.last = `${line}${pressure}\n-# ${picks}`;
+
+    const wanted = [];
+    if (event.incoming && !event.named.batter) wanted.push({ kind: "batter", replaces: event.incoming });
+    if (event.newBowler && !event.named.bowler) wanted.push({ kind: "bowler" });
+
+    const posts = [];
+    if (event.wicket) posts.push(views.wicketCard(lobby, inn, event.wicket, event.named.batter ? event.incoming : null, line));
+    inn.gif = event.dropped ? views.dropGif(lobby, event.dropped.fielderId) : null;
+    for (const m of event.milestones) posts.push(views.milestoneCard(lobby, inn, m));
+    await wrapUp(lobby, { posts, wanted, inningsEnd: event.inningsEnd });
+}
+
+/** Shared ending for balls and timeouts. The new state is saved before any message goes out. */
+async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) {
+    const match = lobby.match;
+    let stage = null;
+    if (inningsEnd) {
+        stage = engine.advance(lobby, match);
+        if (stage === "RESULT") return finish(lobby, { posts });
+    }
+    match.pending = stage === "CHASE" ? openingChoices : wanted;
+    store.save(lobby);
+
+    if (stage) await retireCard(lobby);
+    for (const payload of posts) await discord.post(lobby, payload);
+    if (!live(lobby)) return;
+    if (stage === "CHASE") {
+        const card = views.breakCard(lobby);
+        if (!await discord.post(lobby,card) && card.files) await discord.post(lobby, views.breakCard(lobby,false));
+        if (live(lobby)) await beginInnings(lobby, config.BOT_BALL_DELAY_MS * 2);
+        return;
+    }
+    const move = fresh || posts.length > 0;
+    if (wanted.length && await askCaptains(lobby, wanted, { ms: config.CHOICE_MS, fresh: move })) return;
+    await betweenBalls(lobby, move);
+}
+
+// ------------------------------------
+// TIME LIMITS
+// ------------------------------------
+
+async function nudge(lobby, ball) {
+    if (!live(lobby) || lobby.match.ball !== ball || ball.locked) return;
+    const late = slotsOf(lobby, ball).filter(([slot]) => ball[slot] === null).map(([, id]) => `<@${id}>`);
+    if (!late.length) return;
+    const seconds = Math.round((config.PICK_TIMEOUT_MS - config.REMINDER_MS) / 1000);
+    const phase = ball.phase;
+    const sent = await discord.post(lobby, { content: `⏰ ${late.join(" ")} ${seconds} seconds left to pick!` });
+    if (!sent) return;
+    // The ball may have finished while this was sending.
+    if (lobby.match?.ball === ball && !ball.locked && phase === ball.phase && live(lobby)) rt(lobby).nudgeId = sent.id;
+    else await discord.remove(lobby, sent.id);
+}
+
+async function timeUp(lobby, ball) {
+    const match = lobby.match;
+    if (!live(lobby) || match.ball !== ball || ball.locked) return;
+    ball.locked = true;
+    clearTimers(lobby);
+
+    if (ball.phase === "CATCH") {
+        // A batter who doesn't pick is caught. A fielder who doesn't pick drops it.
+        return finishBall(lobby, ball, { fielderId: ball.fielderId, caught: ball.cBat === null });
+    }
+    match.ball = null;
+    const missed = slotsOf(lobby, ball).filter(([slot]) => ball[slot] === null).map(([role, id]) => ({ id, role }));
+    if (!missed.length) return finishBall(lobby, ball, null);
+
+    const people = slotsOf(lobby, ball).filter(([, id]) => !isAuto(findPlayer(lobby, id))).length;
+    match.idle = missed.length === people ? match.idle + 1 : 0;
+
+    const inn = engine.cur(match);
+    const result = engine.applyAfk(lobby, match, missed);
+    inn.gif = null;
+    inn.last = `⌛ ${result.notes.map(n => safe(n.text, 200)).join("\n")}\n-# The ball will be bowled again`;
+    const posts = [];
+    if (result.wicket) posts.push(views.wicketCard(lobby, inn, result.wicket, result.incoming, "⌛ Took too long to face up."));
+    const serious = result.notes.filter(n => n.kind === "RETIRED" || n.kind === "REPLACED");
+    if (serious.length) posts.push(views.noteCard(serious));
+    if (match.idle >= config.IDLE_BALLS_BEFORE_PAUSE && !result.inningsEnd) {
+        for (const payload of posts) await discord.post(lobby, payload);
+        return pause(lobby);
+    }
+    await wrapUp(lobby, { posts, inningsEnd: result.inningsEnd, fresh: result.changed });
+}
+
+function promptByDM(lobby, ball) {
+    const match = lobby.match, inn = engine.cur(match);
+    for (const [slot, id] of slotsOf(lobby, ball)) {
+        if (ball[slot] !== null) continue;
+        const range = engine.rangeFor(findPlayer(lobby, id), slot);
+        const job = { bat: "You're batting.", bowl: "You're bowling.", cBat: "Save your wicket!", cField: "Take the catch!" }[slot];
+        const code = pickCode(lobby);
+        discord.getClient().users.fetch(id)
+            .then(user => isWaitingFor(lobby,id) && pickCode(lobby) === code && user.send(`**${safe(teamName(lobby, inn.batting), 30)} ${inn.score}/${inn.wickets}**\n${job} Pick **${range.min} to ${range.max}** in <#${lobby.channelId}> or reply with **${code} ${range.min}** (replace the last digit).`))
+            .catch(() => {}); // Closed DMs are fine: the buttons in the channel still work.
+    }
+}
+
+// ------------------------------------
+// PAUSE, RESUME, AUTOPILOT
+// ------------------------------------
+
+function pickCode(lobby) {
+    const ball = lobby.match.ball;
+    return lobby.id + "-" + ball.id + ball.phase[0];
+}
+
+async function pause(lobby, reason = "Nobody was picking numbers.") {
+    const match = lobby.match;
+    clearTimers(lobby);
+    match.pauseReason = reason;
+    match.status = "PAUSED";
+    match.pausedAt = Date.now();
+    try { store.save(lobby); } catch (e) { console.error("Checkpoint failed", e.message); }
+    armPausedTimeout(lobby);
+    await showCard(lobby, { fresh: true });
+}
+
+function armPausedTimeout(lobby) {
+    const left = Math.max(1000, config.PAUSED_TIMEOUT_MS - (Date.now() - lobby.match.pausedAt));
+    after(lobby, left, async () => {
+        if (lobby.match.status !== "PAUSED" || !store.isCurrent(lobby) || lobby.match.result) return;
+        await cancel(lobby);
+        await discord.post(lobby, { embeds: [views.embed("Match abandoned", "It was paused for too long, so I've closed it. Nothing was recorded.")] });
+    });
+}
+
+async function resume(lobby) {
+    const match = lobby.match;
+    if (match?.status !== "PAUSED" || !store.isCurrent(lobby)) return false;
+    clearTimers(lobby);
+    match.status = "LIVE";
+    match.idle = 0;
+    if (match.result) await finish(lobby);
+    else await guard(lobby, () => reopen(lobby));
+    return true;
+}
+
+async function reopen(lobby) {
+    const m = lobby.match;
+    if (m.nextAt) return tick(lobby,m.nextAt,true);
+    if (m.choice) return displayChoice(lobby, m.choice, m.choice.ms || config.CHOICE_MS);
+    if (m.ball) {
+        const ball = m.ball;
+        ball.locked = false;
+        return openPhase(lobby, ball, { fresh: true, delay: ball.phase === "CATCH" ? config.CATCH_DELAY_MS : config.BOT_BALL_DELAY_MS });
+    }
+    if (m.pending?.length && await askCaptains(lobby, m.pending, {
+        ms: m.pending.some(t => t.kind === "openers") ? config.OPENERS_CHOICE_MS : config.CHOICE_MS, fresh: true
+    })) return;
+    await nextBall(lobby, { fresh: true });
+}
+
+function setAuto(lobby, player, on) {
+    player.auto = on;
+    if (on) player.autoUsed = true;
+    for (const t of (on && lobby.match?.choice?.tasks) || []) {
+        if (t.captain === player.id && !t.done) choose(lobby, player.id, t.kind, ["auto"]);
+    }
+    store.save(lobby);
+    const ball = lobby.match?.ball;
+    if (on && live(lobby) && ball && !ball.locked) {
+        const mine = slotsOf(lobby, ball).find(([slot, id]) => id === player.id && ball[slot] === null);
+        if (mine) { submit(lobby, player.id, autoPick(lobby, ball, mine[0])); return; }
+    }
+}
+
+async function cancel(lobby) {
+    if (lobby.match) lobby.match.status = "CANCELLED";
+    clearTimers(lobby);
+    const card = lobby.cardId;
+    lobby.cardId = null;
+    store.release(lobby);
+    await discord.remove(lobby, card);
+}
+
+// ------------------------------------
+// START AND FINISH
+// ------------------------------------
+
+async function startMatch(lobby) {
+    const { winner, decision } = lobby.toss;
+    const setup = engine.createMatch(lobby, decision === "BAT" ? winner : other(winner));
+    if (setup.error) return setup;
+    lobby.match = setup.match;
+    lobby.match.pending = openingChoices;
+    lobby.started = true;
+    try { store.save(lobby); }
+    catch (error) {
+        console.error("Cannot save match",error.message);
+        await pause(lobby,"Storage unavailable. Restore the database before resuming.");
+        return {error:"Cannot save the game. It has been paused."};
+    }
+    await discord.post(lobby, views.startCard(lobby));
+    await guard(lobby, () => beginInnings(lobby));
+    return { ok: true };
+}
+
+async function startSuperOver(lobby) {
+    // The side that batted second bats first, as in the real thing.
+    const setup = engine.createMatch(lobby, engine.cur(lobby.match).batting, { overs: 1, maxWickets: 2, superOver: true });
+    if (setup.error) return setup;
+    lobby.id = require("node:crypto").randomBytes(6).toString("hex");
+    lobby.tiedMatchId = lobby.tiedMatchId || lobby.matchId || null;
+    lobby.match = setup.match;
+    lobby.match.pending = openingChoices;
+    lobby.cardId = null;
+    store.lobbies.set(lobby.channelId, lobby);
+    store.finished.delete(lobby.channelId);
+    store.save(lobby);
+    await discord.post(lobby, views.startCard(lobby));
+    await guard(lobby, () => beginInnings(lobby));
+    return { ok: true };
+}
+
+function record(lobby, summary) {
+    const match = lobby.match, { winner, text, forfeit } = match.result;
+    if (match.superOver) {
+        // A super over settles the tied match. Its runs don't count towards career stats.
+        if (lobby.tiedMatchId) db.setResult(lobby.tiedMatchId, winner, `${text} (Super Over)`, summary);
+        return null;
+    }
+    const people = allPlayers(lobby).filter(p => !p.isBot);
+    if (!people.length) return null;
+    const bothSides = ["A", "B"].every(side => people.some(p => sideOf(lobby, p.id) === side && !p.autoUsed));
+    const ranked = bothSides && !(forfeit && match.innings.length < 2);
+    summary.practice = !ranked;
+    return db.recordMatch({
+        lobby, summary, winner, result: text, ranked, potmId: summary.potm?.id || null,
+        rows: people.map(p => {
+            const st = engine.totalsFor(match.innings, p.id);
+            const batted = match.innings.some(i => i.batted.includes(p.id));
+            return {
+                userId: p.id, name: p.name, outcome: winner === "T" ? "T" : winner === sideOf(lobby, p.id) ? "W" : "L",
+                ranked: ranked && !p.autoUsed ? 1 : 0, potm: summary.potm?.id === p.id ? 1 : 0,
+                batted: batted ? 1 : 0, out: st.out ? 1 : 0, runs: st.runs, balls: st.balls, fours: st.fours, sixes: st.sixes,
+                wickets: st.wickets, ballsBowled: st.ballsBowled, runsConceded: st.runsConceded, maidens: st.maidens,
+                catches: st.catches, drops: st.drops
+            };
+        })
+    });
+}
+
+async function finish(lobby, { posts = [] } = {}) {
+    const match = lobby.match;
+    match.nextAt = null;
+    match.status = "DONE";
+    match.ball = match.choice = null;
+    clearTimers(lobby);
+    lobby.finishedAt = Date.now();
+
+    const summary = views.summarise(lobby);
+    let matchId = null;
+    try {
+        matchId = db.commitGame(lobby, () => {
+            const id = record(lobby, summary);
+            if (lobby.cupId) require("./cup").settle(lobby);
+            return id;
+        });
+    } catch (error) {
+        console.error("Could not save the match:", error);
+        return pause(lobby, "Saving the result failed. Resume to retry after storage is restored.");
+    }
+    store.release(lobby, true);
+    store.remember(lobby);
+
+    await retireCard(lobby);
+    await discord.remove(lobby, lobby.messageId);
+    lobby.messageId = null;
+    for (const payload of posts) await discord.post(lobby, payload);
+    const avatar = await avatarOf(findPlayer(lobby, summary.potm?.id));
+    if (lobby.match !== match) return;
+    const sent = await discord.post(lobby, await views.resultCard(lobby, summary, { matchId, avatar }));
+    // No permission to attach files? Send the same result as text.
+    if (!sent) await discord.post(lobby, await views.resultCard(lobby, summary, { matchId, images: false }));
+    if (lobby.cupId) await require("./cup").announce(lobby);
+}
+
+/** The winner's profile picture, for the award card. Missing or slow is fine: initials are used instead. */
+async function avatarOf(player) {
+    if (!player || player.isBot) return null;
+    try {
+        const user = await discord.getClient().users.fetch(player.id);
+        const url = user.displayAvatarURL({ extension: "png", size: 256, forceStatic: true });
+        const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+        return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+    } catch { return null; }
+}
+
+async function forfeit(lobby, side) {
+    if (!["LIVE", "PAUSED"].includes(lobby.match?.status) || lobby.match.result || !store.isCurrent(lobby)) return false;
+    lobby.match.result = {
+        winner: other(side), forfeit: true,
+        text: `${teamName(lobby, side)} forfeited. ${teamName(lobby, other(side))} won`
+    };
+    await finish(lobby);
+    return true;
+}
+
+/** Pick up a saved match after the bot restarts. */
+async function restore(lobby) {
+    const match = lobby.match;
+    for (const inn of match.innings) inn.missedChoices ||= { A: 0, B: 0 }; // saved by an older version
+    if (match.status === "PAUSED") { armPausedTimeout(lobby); return showCard(lobby, { fresh: true }); }
+    await discord.post(lobby, { embeds: [views.embed(null, "🔌 I'm back online. Resuming your saved turn with a fresh timer.")] });
+    await guard(lobby, () => reopen(lobby));
+}
+
+/** Is this player's number the one we need right now? */
+function isWaitingFor(lobby, userId) {
+    const ball = lobby.match?.ball;
+    return Boolean(live(lobby) && ball && !ball.locked && slotsOf(lobby, ball).some(([slot, id]) => id === userId && ball[slot] === null));
+}
+const noteChatter = lobby => { rt(lobby).chatter++; };
+const isBuried = lobby => rt(lobby).chatter >= config.REPOST_AFTER_MESSAGES;
+const resetChatter = lobby => { rt(lobby).chatter = 0; };
+
+module.exports = {
+    startMatch, startSuperOver, pickCode, submit, choose, showCard, resume, setAuto, cancel, forfeit, restore, isWaitingFor, noteChatter, isBuried, resetChatter, clearTimers
+};

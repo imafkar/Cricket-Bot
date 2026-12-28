@@ -1,0 +1,41 @@
+// Every number you might want to tune lives here.
+module.exports = {
+    RETRY_MS: 5000,
+    MAX_RETRIES: 3,
+    FINISHED_TTL_MS: 6 * 60 * 60 * 1000,
+    DIFFICULTIES: ["normal", "hard", "expert", "easy"],
+    PREFIX: "-",
+    MIN_TEAM: 4,
+    MAX_TEAM: 11,
+    MAX_PLAYERS: 22,
+    MAX_OVERS: 20,
+    OVERS_CHOICES: [1, 2, 3, 5, 8, 10, 15, 20],
+
+    LOBBY_TIMEOUT_MS: 15 * 60 * 1000,   // unused lobbies close after this
+    TOSS_TIMEOUT_MS: 2 * 60 * 1000,
+    PICK_TIMEOUT_MS: 30 * 1000,         // time to choose a number
+    OPENERS_CHOICE_MS: 45 * 1000,       // captains choosing openers and the first bowler
+    CHOICE_MS: 20 * 1000,               // captains choosing the next batter or bowler
+    REMINDER_MS: 20 * 1000,             // "10 seconds left" nudge
+    NEXT_BALL_MS: 3000,               // brief reveal before the next human pick
+    BOT_BALL_DELAY_MS: 2000,            // pause between balls when only bots are involved
+    CATCH_DELAY_MS: 1500,
+    PAUSED_TIMEOUT_MS: 30 * 60 * 1000,  // a paused match is abandoned after this
+    IDLE_BALLS_BEFORE_PAUSE: 8,         // everyone AFK this many balls in a row -> pause
+    NOTICE_MS: 10 * 1000,               // how long small error notices stay visible
+
+    REPOST_AFTER_MESSAGES: 5,           // move the live card down when chat buries it
+    BATTER_AFK_RETIRE: 3,
+    BATTER_AFK_OUT: 6,
+    BOWLER_AFK_REPLACE: 3,
+    KEEPER_CATCH_CHANCE: 0.7,
+
+    COLORS: {
+        brand: 0x2F7651,
+        teamA: 0x3987E5,
+        teamB: 0xD08A2E,
+        wicket: 0xC0392B,
+        gold: 0xD6A85F,
+        muted: 0x5B6B62
+    }
+};

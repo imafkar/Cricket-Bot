@@ -1,0 +1,55 @@
+# Mid Wicket v3.1.1 verification
+
+All 47 tests passed on Node 24. A clean installation on Node 22.14 passed all 25 targeted checks. The stress run completed 10,000 simulated matches with 415,948 deliveries and 40,365 wickets. Live Discord testing remains outstanding.
+
+The tests check the ball silhouettes and ink at 18 pixels, ignore old emoji sets and exercise both captain entry points, rejection of ordinary players and wrong-side toss answers, the six-ball boundary, native emoji detection, colour fallbacks, private picks, the 3–2–1 countdown, stale clicks, restart during a countdown, catch and captain ordering, attachment reuse, cancellation and the final delivery. They use real timers and a simulated Discord channel. The long-running match simulations disable the countdown to keep games fast.
+
+To verify the presentation on a live test server, start a two-player duel and let the visiting captain use **-toss**. Confirm that the first pick stays private, the second player sees the prompt and the next turn opens only after the countdown. In a classic game check a catch, the last ball of an over and the first delivery of the following over. Check both mobile and desktop, with and without Attach Files.
+
+## Previous v3.0 baseline
+
+## Release checks
+
+The tests ran on Linux x64 with real SQLite and Canvas dependencies. Discord interactions used the local simulator in tests/fake-discord.js. No real server, bot credentials or production database were used.
+
+| Check | Observed result |
+|---|---|
+| Clean archive extraction, npm ci and full suite on Node 22.14.0 | 39 passed, zero failures or skips |
+| Full suite on Node 24.24.0 | 39 passed, zero failures or skips |
+| Deterministic game-engine stress run | 10,000 finished games, 415,948 deliveries, 40,365 wickets |
+| Original v2 database module with synthetic tied result and live lobby | Snapshot created, winner and player outcomes repaired, lobby retained |
+| CLI startup with no token | Clear setup error, exit code 1, no Discord login |
+| CRICKET_TEXT_ONLY=1 | Both innings, player figures and analysis rendered as text |
+| Sample graphics | Result, innings, player figures, award and profile PNGs generated and visually reviewed |
+
+## What the tests check
+
+The 39 tests include 22 original scenarios, 13 additional game and database cases, and four permission and fallback cases. The original restart expectation now checks that unfinished captain selections survive. The fixture that deliberately starts a different delivery explicitly clears any old choice. The suite uses temporary SQLite files and exits normally without forcing the test runner to quit.
+
+- The simulated Discord suite includes 64 full automated team matches, rosters from 4 to 11 a side, matches up to 20 overs, role constraints, message limits, duplicate taps, closed DMs, timeouts, rematches, scorecard navigation and server separation.
+- Additional cases cover the last-ball wicket, a catch across two database reopenings, partially answered captain choices, repeated delivery failures, concurrent DMs, stale buttons, a tie-break with rank and profile checks, persistent cup semifinals and final, chase and sprint modes, lineup plans, a failed database transaction and Expert final-ball decisions.
+- Permission tests exercise thread-specific send permissions, missing attachment access, no embed permission and maximum-size player names.
+- Seed 20261229 drives 4,000 classic matches, 2,000 duels, 2,000 standalone Super Overs and 2,000 chases. The simulation uses four difficulties. It checks valid picks, batting and bowling sums, wickets, deliveries, run-chart totals, innings termination and the winner. The run produced 4,879 wins for A, 4,846 wins for B and 275 ties. This workload runs directly against the engine. It does not measure Discord API throughput.
+
+## Reproduce locally
+
+From the extracted Cricketbot directory, use Node 22.13+ with optional dependencies enabled.
+
+```sh
+npm ci
+npm test
+npm run stress
+npm run samples
+```
+
+The last command rewrites the sample PNGs. Keep generated graphics enabled for the image assertions in the main suite. Use the supplied npm configuration during installation.
+
+## Live smoke test before public rollout
+
+These checks need a real Discord test server and were not run against the user's account.
+
+1. Run one instance with a private token. In a test channel confirm **-ping**, **-help** and **-quick** respond. Verify mobile layout and read the private pick confirmation from two accounts.
+2. Use **-duel**, join from the second account, complete the toss and play to a result. Reopen the scorecard and compare both profiles and the history entry.
+3. In a classic lobby turn on **-dm**, try a catch and restart during the choice. Confirm the same fielder is requested and the first pick remains locked. Check that expired controls cannot affect the next match.
+4. In a channel without Attach Files verify text scorecards, then restore the permission and open the PNG and CSV. Check actual Discord rate limits, notifications, avatar loading and optional remote animations.
+5. On the intended host confirm that a restart retains the SQLite file and a snapshot can be recovered in a separate directory. Record any host-specific warnings before rolling out.

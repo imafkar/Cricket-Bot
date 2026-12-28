@@ -1,0 +1,441 @@
+// The rules of Mid Wicket. Pure game state: no Discord, no timers.
+const config = require("../config");
+const { findPlayer, teamOf, teamName, other } = require("./players");
+
+const BATTING_PRIORITY = { bat: 1, wk: 2, alr: 3, bowl: 4 };
+const cur = match => match.innings[match.innings.length - 1];
+const canBowl = p => p.role === "bowl" || p.role === "alr";
+
+function blankStats() {
+    return {
+        runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: null,
+        wickets: 0, ballsBowled: 0, runsConceded: 0, maidens: 0, streak: 0,
+        catches: 0, drops: 0
+    };
+}
+
+// ------------------------------------
+// SETUP
+// ------------------------------------
+
+function createInnings(lobby, number, batting) {
+    const bowling = other(batting);
+    let order = teamOf(lobby, batting)
+        .map((player, index) => ({ player, index }))
+        .sort((a, b) =>
+            (BATTING_PRIORITY[a.player.role] ?? 99) - (BATTING_PRIORITY[b.player.role] ?? 99) || a.index - b.index)
+        .map(e => e.player.id);
+    const plan = lobby.plans?.[batting]?.order;
+    const plannedBat = plan?.length === order.length && new Set(plan).size === order.length && plan.every(id => order.includes(id));
+    if (plannedBat) order = [...plan];
+    const bowlers = teamOf(lobby, bowling).filter(canBowl).map(p => p.id);
+
+    const solo = order.length === 1 && lobby.mode === "duel";
+    const rotation = lobby.plans?.[bowling]?.rotation;
+    const plannedBowl = rotation?.length && rotation.every(id => bowlers.includes(id));
+    const leader = findPlayer(lobby,lobby["captain" + bowling]);
+    const expert = lobby.difficulty === "expert" && !plannedBowl && !!(leader?.isBot || leader?.auto);
+    if (expert) {
+        bowlers.sort((a,b) => Number(findPlayer(lobby,a).role === "bowl") - Number(findPlayer(lobby,b).role === "bowl"));
+    }
+    if (!solo && order.length < 2) return { error: "The batting team needs at least two players." };
+    if (!bowlers.length) return { error: "The bowling team needs at least one BOWL or ALR player." };
+
+    const stats = {};
+    for (const p of [...lobby.teamA, ...lobby.teamB]) stats[p.id] = blankStats();
+
+    return {
+        innings: {
+            number, batting, bowling, order, bowlers, stats, solo, expert, plannedBat: !!plannedBat,
+            rotation: plannedBowl ? [...rotation] : null,
+            striker: order[0],
+            nonStriker: order[1] ?? null,
+            bowler: plannedBowl ? rotation[0] : bowlers[bowlers.length - 1],
+            previousBowler: null,
+            batted: order.slice(0, 2),
+            score: 0, wickets: 0, balls: 0,
+            dismissed: [], fow: [], worm: [],
+            over: { marks: [], runs: 0, bowlers: [] },
+            partnership: { runs: 0, balls: 0 },
+            nextBatter: null, nextBowler: null,
+            afkBat: {}, afkBowl: {},
+            missedChoices: { A: 0, B: 0 },
+            last: null, lastOver: null, gif: null
+        }
+    };
+}
+
+function createMatch(lobby, batting, { overs = lobby.overs, maxWickets = null, superOver = false } = {}) {
+    const challenge = lobby.mode === "chase";
+    const first = createInnings(lobby, challenge ? 2 : 1, batting);
+    if (lobby.mode === "duel") maxWickets = 1;
+    if (lobby.mode === "sprint") maxWickets = 2;
+    if (first.error) return first;
+    return {
+        match: {
+            status: "LIVE", superOver, maxOvers: overs, maxWickets,
+            innings: [first.innings], target: challenge ? lobby.target : null, challenge, result: null,
+            picks: {}, histories: { bat: {}, bowl: {} }, ball: null, ballSeq: 0, idle: 0, startedAt: Date.now()
+        }
+    };
+}
+
+// ------------------------------------
+// WHO IS NEXT
+// ------------------------------------
+
+function availableBatters(inn) {
+    return inn.order.filter(id => !inn.dismissed.includes(id) && id !== inn.striker && id !== inn.nonStriker);
+}
+
+const hasNominee = inn => ({
+    batter: availableBatters(inn).includes(inn.nextBatter),
+    bowler: availableBowlers(inn).includes(inn.nextBowler)
+});
+
+function takeNextBatter(inn) {
+    const options = availableBatters(inn);
+    const chosen = options.includes(inn.nextBatter) ? inn.nextBatter : options[0] || null;
+    inn.nextBatter = null;
+    if (chosen && !inn.batted.includes(chosen)) inn.batted.push(chosen);
+    return chosen;
+}
+
+function availableBowlers(inn) {
+    const rested = inn.bowlers.filter(id => id !== inn.bowler);
+    return rested.length ? rested : inn.bowlers;
+}
+
+function takeNextBowler(inn) {
+    const options = availableBowlers(inn);
+    if (options.includes(inn.nextBowler)) {
+        const chosen = inn.nextBowler;
+        inn.nextBowler = null;
+        return chosen;
+    }
+    inn.nextBowler = null;
+    if (inn.rotation) {
+        const next = inn.rotation[Math.floor(inn.balls / 6) % inn.rotation.length];
+        if (options.includes(next)) return next;
+    }
+    if (inn.expert) {
+        // Smooth the economy of a short spell towards two runs per ball.
+        const cost = id => {
+            const st = inn.stats[id];
+            return (st.runsConceded + 12 - 5 * st.wickets) / (st.ballsBowled + 6);
+        };
+        return [...options].sort((a,b)=>cost(a)-cost(b))[0];
+    }
+    // Walk backwards through the list, so everybody gets a turn.
+    const at = inn.bowlers.indexOf(inn.bowler), n = inn.bowlers.length;
+    for (let step = 1; step <= n; step++) {
+        const id = inn.bowlers[(at - step + n * 2) % n];
+        if (options.includes(id)) return id;
+    }
+    return inn.bowler;
+}
+
+// ------------------------------------
+// CAPTAINS' CHOICES
+// The game always fills a gap by itself first. A captain's choice then replaces that player,
+// so a match can never get stuck waiting for one.
+// ------------------------------------
+
+function chooseOpeners(inn, ids) {
+    const pair = [...new Set(ids.filter(id => inn.order.includes(id)))];
+    if (inn.balls || pair.length !== 2 || ids.length !== 2) return false;
+    inn.order = [...pair, ...inn.order.filter(id => !pair.includes(id))];
+    [inn.striker, inn.nonStriker] = pair;
+    inn.batted = [...pair];
+    return true;
+}
+
+function chooseIncoming(inn, currentId, id) {
+    if (id === currentId) return true;
+    if (!availableBatters(inn).includes(id) || ![inn.striker, inn.nonStriker].includes(currentId)) return false;
+    // The player who steps back out hasn't batted, unless they were here earlier.
+    if (!inn.stats[currentId].balls && !inn.afkBat[currentId]) inn.batted = inn.batted.filter(x => x !== currentId);
+    if (inn.striker === currentId) inn.striker = id;
+    else inn.nonStriker = id;
+    if (!inn.batted.includes(id)) inn.batted.push(id);
+    return true;
+}
+
+const bowlerOptions = inn => {
+    const rested = inn.bowlers.filter(id => id !== inn.previousBowler);
+    return rested.length ? rested : inn.bowlers;
+};
+function chooseBowler(inn, id) {
+    if (inn.over.marks.length || !bowlerOptions(inn).includes(id)) return false;
+    inn.bowler = id;
+    return true;
+}
+
+function pickFielder(lobby, inn, random = Math.random) {
+    const team = teamOf(lobby, inn.bowling).filter(p => p.id !== inn.bowler);
+    const keeper = team.find(p => p.role === "wk");
+    const fielders = team.filter(p => p.role === "bat").slice(0, 2);
+    if (keeper && (!fielders.length || random() < config.KEEPER_CATCH_CHANCE)) return keeper;
+    return fielders[Math.floor(random() * fielders.length)] || keeper || null;
+}
+
+// ------------------------------------
+// NUMBERS
+// ------------------------------------
+
+function rangeFor(player, slot) {
+    if (slot === "cBat" || slot === "cField") return { min: 1, max: 3 };
+    if (slot === "bat" && player?.role === "bowl") return { min: 0, max: 4 };
+    return { min: 0, max: 6 };
+}
+
+/** Matching numbers: BAT/WK get a catch chance, ALR/BOWL are bowled. */
+function outcomeOf(batter, bat, bowl) {
+    if (bat !== bowl) return "RUNS";
+    return batter.role === "bat" || batter.role === "wk" ? "CATCH" : "BOWLED";
+}
+
+// ------------------------------------
+// APPLYING RESULTS
+// ------------------------------------
+
+const wicketLimit = (match, inn) => match.maxWickets ?? inn.order.length - 1;
+
+function inningsOver(match, inn) {
+    return (match.target !== null && inn.number === 2 && inn.score >= match.target) ||
+        inn.wickets >= wicketLimit(match, inn) ||
+        inn.balls >= match.maxOvers * 6 ||
+        !inn.striker;
+}
+
+function dismiss(lobby, inn, batterId, how, text, extra = {}) {
+    const st = inn.stats[batterId];
+    st.out = true;
+    st.dismissal = text;
+    inn.wickets += 1;
+    inn.dismissed.push(batterId);
+    const wicket = {
+        batterId, how, text, score: inn.score, wicket: inn.wickets,
+        over: `${Math.floor(inn.balls / 6)}.${inn.balls % 6}`,
+        runs: st.runs, balls: st.balls, partnership: { ...inn.partnership }, ...extra
+    };
+    inn.fow.push(wicket);
+    inn.partnership = { runs: 0, balls: 0 };
+    return wicket;
+}
+
+function bringIn(match, inn, outgoingId) {
+    if (inningsOver(match, inn)) return null;
+    const incoming = takeNextBatter(inn);
+    if (inn.striker === outgoingId) inn.striker = incoming;
+    else inn.nonStriker = incoming;
+    return incoming;
+}
+
+/**
+ * Score one legal delivery.
+ * catchResult = null for an ordinary ball, or { fielderId, caught }.
+ */
+function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
+    const inn = cur(match);
+    const batterId = inn.striker, bowlerId = inn.bowler;
+    const batter = findPlayer(lobby, batterId), bowler = findPlayer(lobby, bowlerId);
+    const bs = inn.stats[batterId], ws = inn.stats[bowlerId];
+    const outcome = outcomeOf(batter, bat, bowl);
+    const runs = outcome === "RUNS" ? bat : 0;
+    const out = outcome === "BOWLED" || Boolean(catchResult?.caught);
+    const event = {
+        batterId, bowlerId, bat, bowl, runs, wicket: null, dropped: null,
+        milestones: [], overEnd: null, inningsEnd: false, incoming: null, newBowler: null,
+        named: hasNominee(inn) // did the captains choose ahead of time?
+    };
+
+    (match.picks[batterId] ||= []).push(bat);
+    (match.picks[bowlerId] ||= []).push(bowl);
+
+    match.histories ||= { bat: {}, bowl: {} };
+    (match.histories.bat[batterId] ||= []).push(bat);
+    (match.histories.bowl[bowlerId] ||= []).push(bowl);
+    const before = bs.runs;
+    inn.balls += 1;
+    inn.score += runs;
+    bs.balls += 1;
+    bs.runs += runs;
+    if (runs === 4) bs.fours += 1;
+    if (runs === 6) bs.sixes += 1;
+    ws.ballsBowled += 1;
+    ws.runsConceded += runs;
+    inn.partnership.runs += runs;
+    inn.partnership.balls += 1;
+    inn.over.runs += runs;
+    inn.over.marks.push(out ? "W" : String(runs));
+    if (!inn.over.bowlers.includes(bowlerId)) inn.over.bowlers.push(bowlerId);
+
+    for (const mark of [50, 100, 150, 200]) {
+        if (before < mark && bs.runs >= mark) event.milestones.push({ type: "BAT", playerId: batterId, mark });
+    }
+
+    if (out) {
+        ws.wickets += 1;
+        ws.streak += 1;
+        const fielder = catchResult && findPlayer(lobby, catchResult.fielderId);
+        if (fielder) inn.stats[fielder.id].catches += 1;
+        const text = fielder ? `c ${fielder.name} b ${bowler.name}` : `b ${bowler.name}`;
+        event.wicket = dismiss(lobby, inn, batterId, fielder ? "Caught" : "Bowled", text,
+            { bowlerId, fielderId: fielder?.id || null });
+        event.incoming = bringIn(match, inn, batterId);
+        if (ws.streak === 3) event.milestones.push({ type: "HATTRICK", playerId: bowlerId });
+        if (ws.wickets === 5) event.milestones.push({ type: "FIVE", playerId: bowlerId });
+    } else {
+        ws.streak = 0;
+        if (catchResult?.fielderId) {
+            inn.stats[catchResult.fielderId].drops += 1;
+            event.dropped = { fielderId: catchResult.fielderId };
+        }
+        if (!inn.solo && runs % 2 === 1) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
+    }
+
+    inn.worm.push({ s: inn.score, w: out ? 1 : 0 });
+    event.inningsEnd = inningsOver(match, inn);
+
+    if (inn.balls % 6 === 0) {
+        const { marks, runs: overRuns, bowlers } = inn.over;
+        // A maiden needs one bowler to bowl the whole over.
+        if (overRuns === 0 && bowlers.length === 1) ws.maidens += 1;
+        event.overEnd = { number: inn.balls / 6, marks, runs: overRuns, bowlerId };
+        inn.lastOver = event.overEnd;
+        inn.over = { marks: [], runs: 0, bowlers: [] };
+        if (!event.inningsEnd) {
+            if (!inn.solo) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
+            inn.previousBowler = bowlerId;
+            inn.bowler = event.newBowler = takeNextBowler(inn);
+        }
+    }
+    return event;
+}
+
+/** Nobody picked in time. missed = [{ id, role: "bat" | "bowl" }] */
+function applyAfk(lobby, match, missed) {
+    const inn = cur(match);
+    const result = { notes: [], wicket: null, incoming: null, changed: false, inningsEnd: false };
+
+    for (const { id, role } of missed) {
+        const name = findPlayer(lobby, id).name;
+        if (role === "bat") {
+            const count = inn.afkBat[id] = (inn.afkBat[id] || 0) + 1;
+            if (count >= config.BATTER_AFK_OUT) {
+                result.wicket = dismiss(lobby, inn, id, "Timed out", "timed out (AFK)", { bowlerId: null, fielderId: null });
+                result.incoming = bringIn(match, inn, id);
+                result.changed = true;
+                result.notes.push({ kind: "OUT", id, text: `${name} is timed out after ${count} missed balls.` });
+            } else if (count === config.BATTER_AFK_RETIRE && availableBatters(inn).length) {
+                inn.order.splice(inn.order.indexOf(id), 1);
+                inn.order.push(id);
+                const incoming = takeNextBatter(inn);
+                inn.striker = incoming;
+                inn.partnership = { runs: 0, balls: 0 };
+                result.incoming = incoming;
+                result.changed = true;
+                result.notes.push({ kind: "RETIRED", id, text: `${name} missed ${count} balls and moves to last in the order. ${findPlayer(lobby, incoming).name} comes in.` });
+            } else {
+                result.notes.push({ kind: "MISS", id, text: `${name} didn't pick a shot (${count}/${config.BATTER_AFK_OUT}).` });
+            }
+        } else {
+            const count = inn.afkBowl[id] = (inn.afkBowl[id] || 0) + 1;
+            const others = inn.bowlers.filter(b => b !== id);
+            if (count >= config.BOWLER_AFK_REPLACE && others.length) {
+                // Prefer someone who didn't bowl the previous over.
+                const rested = others.filter(b => b !== inn.previousBowler);
+                const pool = rested.length ? rested : others;
+                const replacement = pool[pool.length - 1];
+                inn.bowler = replacement;
+                inn.afkBowl[id] = 0;
+                inn.afkBowl[replacement] = 0;
+                result.changed = true;
+                result.notes.push({ kind: "REPLACED", id, text: `${name} missed ${count} balls. ${findPlayer(lobby, replacement).name} takes over the bowling.` });
+            } else {
+                result.notes.push({ kind: "MISS", id, text: `${name} didn't bowl in time (${count}/${config.BOWLER_AFK_REPLACE}).` });
+            }
+        }
+    }
+    result.inningsEnd = inningsOver(match, inn);
+    return result;
+}
+
+/** Call when an innings has ended. Starts the chase, or sets match.result. */
+function advance(lobby, match) {
+    const inn = cur(match);
+    if (inn.number === 1) {
+        const next = createInnings(lobby, 2, inn.bowling);
+        if (next.error) {
+            match.result = { winner: "T", text: `Match abandoned: ${next.error}` };
+            return "RESULT";
+        }
+        match.target = inn.score + 1;
+        match.innings.push(next.innings);
+        return "CHASE";
+    }
+    if (match.challenge) {
+        const won = inn.score >= match.target;
+        match.result = { winner: won ? inn.batting : inn.bowling, text: won
+            ? "Challenge won · " + inn.score + " runs in " + inn.balls + " balls"
+            : "Challenge missed by " + (match.target - inn.score) + " to reach " + match.target };
+        return "RESULT";
+    }
+    const first = match.innings[0];
+    if (inn.score >= match.target) {
+        const left = wicketLimit(match, inn) - inn.wickets;
+        const ballsLeft = match.maxOvers * 6 - inn.balls;
+        match.result = {
+            winner: inn.batting,
+            text: `${teamName(lobby, inn.batting)} won by ${left} wicket${left === 1 ? "" : "s"}` +
+                (ballsLeft ? ` with ${ballsLeft} ball${ballsLeft === 1 ? "" : "s"} left` : " off the last ball")
+        };
+    } else if (inn.score === first.score) {
+        match.result = { winner: "T", text: "Match tied" };
+    } else {
+        const margin = first.score - inn.score;
+        match.result = { winner: first.batting, text: `${teamName(lobby, first.batting)} won by ${margin} run${margin === 1 ? "" : "s"}` };
+    }
+    return "RESULT";
+}
+
+// ------------------------------------
+// TOTALS
+// ------------------------------------
+
+/** Add a player's innings together. Everybody bats in one and fields in the other. */
+function totalsFor(innings, id) {
+    const total = blankStats();
+    for (const inn of innings) {
+        const st = inn.stats[id];
+        if (!st) continue;
+        for (const key of ["runs", "balls", "fours", "sixes", "wickets", "ballsBowled", "runsConceded", "maidens", "catches", "drops"]) {
+            total[key] += st[key];
+        }
+        if (st.out) { total.out = true; total.dismissal = st.dismissal; }
+    }
+    return total;
+}
+
+const pointsFor = st => st.runs + st.wickets * 20 + st.catches * 10;
+
+function playerOfMatch(lobby, match) {
+    let best = null;
+    for (const p of [...lobby.teamA, ...lobby.teamB]) {
+        const stats = totalsFor(match.innings, p.id);
+        const points = pointsFor(stats);
+        const won = teamOf(lobby, match.result?.winner).includes(p) && match.result?.winner !== "T" ? 1 : 0;
+        // Level on points? Prefer the winning side, then whoever gave away fewer runs.
+        const rank = [points, won, -stats.runsConceded];
+        const at = best ? rank.findIndex((v, i) => v !== best.rank[i]) : 0;
+        if (!best || (at >= 0 && rank[at] > best.rank[at])) best = { id: p.id, stats, points, rank };
+    }
+    if (best) delete best.rank;
+    return best;
+}
+
+module.exports = {
+    cur, canBowl, createMatch, availableBatters, availableBowlers, pickFielder, rangeFor, outcomeOf,
+    chooseOpeners, chooseIncoming, chooseBowler, bowlerOptions, applyBall, applyAfk, advance, totalsFor, pointsFor, playerOfMatch
+};
