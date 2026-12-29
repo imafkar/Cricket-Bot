@@ -1,5 +1,7 @@
 # Mid Wicket 3.4.0
 
+See [season rankings and profile pages](RANKINGS.md) for signed performance scoring, qualification, cap winners and the new analysis views. Use **-help ranking** in Discord.
+
 See the [match rules and examples](RULES.md) and [command list](COMMANDS.md). In Discord, use **-help protection** for repeat penalties and **-help afk** for recovery.
 
 Hand cricket for Discord. Each channel hosts its own game. Players pick privately on one live card, captains can plan the innings, and spectators can open the scorecards.

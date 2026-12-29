@@ -1,5 +1,7 @@
 # Mid Wicket match rules
 
+See [season rankings and profile pages](RANKINGS.md) for signed performance scoring, qualification, cap winners and the new analysis views. Use **-help ranking** in Discord.
+
 Use **-help** in Discord. Choose a topic or open **-help protection**, **-help shots**, **-help catches**, **-help team** or **-help afk**. The examples below use the normal 11-a-side, 20-over format. Teams must start equal. The default XI has four batters, one keeper, two all-rounders and four specialist bowlers.
 
 ## Each delivery

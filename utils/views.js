@@ -631,16 +631,25 @@ async function profileAvatar(url) {
     } catch { return null; }
 }
 
-async function statsCard(user,c,scope="all",images=true) {
+const profile=require("./profile");
+async function statsCard(user,c,scope="all",images=true,page="overview") {
+    if(!Object.hasOwn(profile.topics,page))page="overview";
     const labels={all:"All matches",ranked:"Ranked",practice:"Practice"};
     const components=[row(...Object.entries(labels).map(([id,label])=>
-        button("profile:"+user.id+":"+id,label,scope===id?ButtonStyle.Primary:ButtonStyle.Secondary,{disabled:scope===id})))];
+        button("profile:"+user.id+":"+id+":"+page,label,scope===id?ButtonStyle.Primary:ButtonStyle.Secondary,{disabled:scope===id})))];
     const e=embed(null,null,C.brand).setAuthor({name:user.name,...(user.avatar?{iconURL:user.avatar}:{})});
     const payload={embeds:[e],components,attachments:[],files:[]};
     if(!c) {
         e.setTitle(labels[scope]+" · No games yet");
         e.setDescription(scope==="ranked" ? "Finish a match with a human on both sides to earn ranked stats."
             : "Play a match with `-quick` to start a practice record.");
+        return payload;
+    }
+    components.push(row(new StringSelectMenuBuilder().setCustomId("profile:"+user.id+":"+scope)
+        .setPlaceholder("Choose a stats category").addOptions(Object.entries(profile.topics)
+            .map(([value,label])=>({value,label,default:value===page})))));
+    if(page!=="overview"){
+        profile.detail(e,page,c,labels[scope]);
         return payload;
     }
     const record="Played "+c.matches+" · Won "+c.wins+" · Lost "+c.losses+" · Tied "+c.ties+" · Win rate "+Math.round(100*c.wins/c.matches)+"%";
@@ -650,7 +659,11 @@ async function statsCard(user,c,scope="all",images=true) {
         value:s.rows.map(([label,value])=>label+" **"+String(value).replace("*"," not out")+"**").join("\n")
     }));
     const fielding="Catches "+c.catches+" · Drops "+c.drops+" · Win streak "+c.streak+" · Player of the Match "+c.potm;
-    const footer=[scope==="all" && c.ranked+" of "+c.matches+" ranked", c.badges.join("  ·  ")].filter(Boolean);
+    const ranks=c.season && ["Season","Batting","Bowling"].map((label,i)=>{
+        const n=[c.season.rank,c.season.batRank,c.season.bowlRank][i];
+        return label+" "+(n?"#"+n:"provisional");
+    }).join("  ·  ");
+    const footer=[ranks,scope==="all" && c.ranked+" of "+c.matches+" ranked", c.badges.join("  ·  ")].filter(Boolean);
     if(footer.length) e.setFooter({text:footer.join("\n")});
     const text=[labels[scope],record,"Form (latest first)  "+form,...sections.map(s=>s.name+"\n"+s.value.replaceAll("*","")),fielding].join("\n");
     const portrait=images ? await profileAvatar(user.avatar) : null;
@@ -668,7 +681,10 @@ async function statsCard(user,c,scope="all",images=true) {
 
 function leaderboardCard(metric, rows) {
     const def = LEADERBOARDS[metric], medal = ["🥇", "🥈", "🥉"];
-    const lines = rows.map((r, i) => `${medal[i] || `\`${i + 1}.\``}  **${f.safe(r.name)}**  ·  ${def.format(r.score)}  ·  ${f.plural(r.matches, "match").replace("matchs", "matches")}`);
+    const lines = rows.map(r=>{
+        const rank=rows.findIndex(other=>other.score===r.score)+1;
+        return (medal[rank-1] || "\`"+rank+".\`")+"  **"+f.safe(r.name)+"**  ·  "+def.format(r.score)+"  ·  "+f.plural(r.matches,"match").replace("matchs","matches");
+    });
     const e = embed(def.label, lines.join("\n") || "Nobody has qualified yet. Leaderboards count matches with a real player on **both** sides.", C.gold)
         .setAuthor({ name: "MID WICKET  •  LEADERBOARD" });
     if (def.note) e.setFooter({ text: def.note });

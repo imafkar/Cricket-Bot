@@ -94,10 +94,19 @@ async function records({ message, user, command, args, lobby }) {
         return send(message,await views.scorecard(views.summarise(l),"sum","live",attachments(message)));
     }
     if (command === "season") {
-        const year = Number(args[0] ?? new Date().getUTCFullYear());
-        if (!Number.isInteger(year) || year < 2000 || year > 9999) return notice(message,"Choose a four-digit year.");
-        const lines = db.ratings(guild,year).slice(0,10).map((p,i) => (i+1) + ". **" + safe(p.name) + "**  ·  " + p.rating + "  ·  " + p.games + " played");
-        return send(message,{embeds:[views.embed("Season " + year + "  /  Ratings",lines.join("\n") || "No ranked games this year.")]});
+        const year=Number(args.find(a=>/^\d+$/.test(a))??new Date().getUTCFullYear());
+        const mode=args.find(a=>!/^\d+$/.test(a))?.toLowerCase()||"overall";
+        if(year<2000||year>9999||!["overall","bat","bowl"].includes(mode))
+            return notice(message,"Use -season [year] [bat|bowl].");
+        const [key,title,limit]=mode==="bat"?["batRank","Batting","60 balls faced"]:
+            mode==="bowl"?["bowlRank","Bowling","60 balls bowled"]:["rank","Overall","10 appearances"];
+        const all=db.ratings(guild,year);
+        const lines=all.filter(p=>p[key]).sort((a,b)=>a[key]-b[key]).slice(0,10).map(p=>{
+            const score=mode==="overall"?p.rating:(mode==="bat"?p.batScore:p.bowlScore).toFixed(4);
+            return "**#"+p[key]+"**  "+safe(p.name)+"  ·  "+score+"  ·  "+p.games+" played";
+        });
+        const text=lines.join("\n")||(all.length?"Everyone is provisional.":"No ranked appearances this year.");
+        return send(message,{embeds:[views.embed(year+"  /  "+title,text).setFooter({text:"Qualification · "+limit+"   |   -stats for your progress"})]});
     }
     if (command === "h2h") {
         const other = message.mentions.users.first();

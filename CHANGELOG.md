@@ -1,5 +1,7 @@
 # Unreleased
 
+- Replaced outcome-based season ratings with signed, role-adjusted impact. Added batting and bowling tables, qualification, six profile pages and an additive SQLite migration. See [season rankings](RANKINGS.md).
+
 - Added role-based protection, progressive repeat penalties, defensive zeros, hat-trick bowling, half-run drops and private catch history.
 - Added bowling budgets, AFK recovery, ranked cooldowns, deputy elections and two consent-based human replacements per side.
 - Updated Discord help and the [match guide](RULES.md). SQLite creates afk_events on startup.

@@ -1,5 +1,7 @@
 # Mid Wicket 3.4.0 verification
 
+Run **node --test tests/season.test.js tests/profile-pages.test.js tests/pressure.test.js** to check signed scoring, pressure, role changes, eligibility, ties, season isolation, the SQLite upgrade and all 15 dropdown categories. Use **node tests/penalty-250k.js** for the separate synthetic experiment.
+
 ## Match rules
 
 Run `node --test tests/rules.test.js` for role boundaries, repeat resets, drops, zero and power budgets, substitute consent, personal figures, cooldowns, reconnects and saved emergency bowling. Use `node --test tests/*.test.js` for the complete suite and `node tests/stress.js` for 10,000 seeded engine matches. Historical trial reports describe separate models.

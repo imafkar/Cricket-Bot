@@ -193,7 +193,9 @@ test("duel invite, rank, tie-break, player records and summary agree",async()=>{
     assert.deepEqual(db.headToHead("guild",win,lose),{W:1,L:0,T:0});
     assert.equal(db.career("guild",win,"practice"),null);
     const table=db.ratings("guild",new Date().getUTCFullYear());
-    assert.equal(table.find(p=>p.uid===win).rating,1012);
+    // A Super Over changes the outcome only. It cannot grant win-based rating points.
+    assert.ok(table.every(p=>p.rank===undefined && p.games===1));
+    assert.equal(table.find(p=>p.uid===win).rating,1000);
     assert.deepEqual(db.ratings("elsewhere",new Date().getUTCFullYear()),[]);
     check(normal(views.scorecard(saved,"so",String(id))));
     for (const cmd of ["-stats ranked","-season","-records","-h2h @other","-analysis"]) await w.say(win,cmd,{mention:cmd.startsWith("-h2h")?lose:null});

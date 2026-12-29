@@ -1,5 +1,6 @@
 // The rules of Mid Wicket. Pure game state: no Discord, no timers.
 const rules=require("./rules");
+const {pressure}=require("./pressure-trial");
 const config = require("../config");
 const { participants,participantSide,teamSizeError, findPlayer, teamOf, teamName, other, catcherName } = require("./players");
 
@@ -246,6 +247,7 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
     const bs = inn.stats[batterId], ws = inn.stats[bowlerId];
     const outcome = outcomeOf(batter, bat, bowl,inn);
     const runs = outcome === "RUNS" ? bat : outcome==="CATCH" && catchResult?.caught===false ? Math.ceil(bat/2) : 0;
+    const choices=catchResult ? rules.protection(batter,inn,bat) : 0;
     rules.consume(bs,inn.balls,bat);
     inn.afkBat[batterId]=inn.afkBowl[bowlerId]=0;
     inn.bowlMisses=0;
@@ -265,11 +267,48 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
     match.histories ||= { bat: {}, bowl: {} };
     (match.histories.bat[batterId] ||= []).push(bat);
     (match.histories.bowl[bowlerId] ||= []).push(bowl);
+    if(!batter.isBot && !bowler.isBot){
+        const duels=match.histories.duels??={};
+        const byBowler=duels[bowlerId]??={};
+        const pair=byBowler[batterId]??={balls:0,runs:0,wickets:0};
+        pair.balls++;
+        pair.runs+=runs;
+        pair.wickets+=Number(out);
+    }
     const before = bs.runs;
+    // Expected catch value splits the luck of a catch between the bowler
+    // and fielder. Never change the actual score, wickets or career figures.
+    const expected=choices ? 3/choices-Math.ceil(bat/2)*(1-1/choices) : 0;
+    const adjustment=(choices ? (expected-(3*Number(out)-runs))/2 : 0)+Number(out && before>=30);
+    ws.chanceValue=(ws.chanceValue||0)+adjustment;
+    if(out) {
+        (bs.outPicks??=Array(7).fill(0))[bat]++;
+        (ws.wicketPicks??=Array(7).fill(0))[bowl]++;
+    }
+    if(match.maxOvers===20 && inn.order.length===11){
+        const context=pressure({
+            need:inn.number===2 ? match.target-inn.score : Infinity,
+            balls:120-inn.balls,wickets:10-inn.wickets,score:inn.score,
+            batRuns:bs.runs,batBalls:bs.balls,conceded:ws.runsConceded,bowled:ws.ballsBowled
+        });
+        if(context.bat){
+            bs.pressureBalls=(bs.pressureBalls||0)+1;
+            bs.pressureRuns=(bs.pressureRuns||0)+runs;
+        }
+        if(context.bowl){
+            ws.pressureValue=(ws.pressureValue||0)+adjustment;
+            ws.pressureBowled=(ws.pressureBowled||0)+1;
+            ws.pressureCost=(ws.pressureCost||0)+runs;
+            ws.pressureWickets=(ws.pressureWickets||0)+Number(out);
+        }
+        if(out && before>=30)ws.setWickets=(ws.setWickets||0)+1;
+    }
     inn.balls += 1;
     inn.score += runs;
     bs.balls += 1;
     bs.runs += runs;
+    if(before<50 && bs.runs>=50)bs.fast50=bs.balls;
+    if(before<100 && bs.runs>=100)bs.fast100=bs.balls;
     if (runs === 4) bs.fours += 1;
     if (runs === 6) bs.sixes += 1;
     ws.ballsBowled += 1;
@@ -293,7 +332,7 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
         event.wicket = dismiss(lobby, inn, batterId, fielder ? "Caught" : "Bowled", text,
             { bowlerId, fielderId: fielder?.id || null });
         event.incoming = bringIn(match, inn, batterId);
-        if (ws.streak === 3) { event.milestones.push({ type: "HATTRICK", playerId: bowlerId }); ws.streak=0; }
+        if (ws.streak === 3) { ws.hatTricks=(ws.hatTricks||0)+1; event.milestones.push({ type: "HATTRICK", playerId: bowlerId }); ws.streak=0; }
         if (ws.wickets === 5) event.milestones.push({ type: "FIVE", playerId: bowlerId });
     } else {
         ws.streak = 0;

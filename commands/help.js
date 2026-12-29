@@ -136,9 +136,25 @@ Choose early with **Captain** or use the dropdowns during play.
 **If you miss a ball**
 Batters move to last in the order after 3 misses, and are out after another 3. Bowlers are replaced after 3. See AFK and recovery.`
     },
+    ranking: {
+        label:"Season ratings",emoji:"🏆",
+        text:`**-season** overall · **-season bat** batting · **-season bowl** bowling
+Add a UTC year, e.g. **-season 2026 bowl**.
+
+Earn positive or negative impact by playing above or below your role’s scoring or bowling rate. A poor performance costs its actual shortfall. There is no extra deduction for losing, a duck or missing a batting opportunity.
+
+In 11v11 T20s, pressure contributions count 25% extra in either direction. Bowling credits chances created and dismissing set batters.
+
+BAT and WK use batting, BOWL uses bowling, ALR combines both. Overall ratings centre on 1,000. Qualify with 10 ranked appearances, 60 balls faced for batting or 60 delivered for bowling. Practice and autopilot are excluded.
+
+**-stats → Match impact** shows the latest contributions. **Career progression** graphs your rating and rank. **Hall of fame** shows cap honours and personal bests.`
+    },
     records: {
         label: "Stats and history", emoji: "📊",
-        text: `\`-stats\` \`-stats @player\`  switch between all matches, ranked and practice
+        text: `\`-stats\` \`-stats @player\`  choose a stats category and filter by all, ranked or practice
+**Server rankings** shows separate season and career standings. See **-help ranking** for scoring.
+**Batting analysis** and **Bowling analysis** show completed picks, wickets by number and opponent matchups. **Head-to-head** lists your most frequent human opponents.
+**Clutch & recovery** covers tracked 11v11 T20s.
 \`-lb\`  leaderboards, for example \`-lb wickets\`
 \`-history\`  recent matches and their scorecards
 \`-rematch\`  same teams again

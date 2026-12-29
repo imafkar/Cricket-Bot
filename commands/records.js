@@ -14,6 +14,7 @@ const handlers = {
         const who = other ? userFrom({ user: other, member: message.mentions.members?.get?.(other.id) }) : user;
         const scope = args.map(a=>a.toLowerCase()).find(a=>["practice","ranked"].includes(a)) || "all";
         const c = db.career(message.guild.id,who.id,scope);
+        if(c && scope!=="practice")c.season=db.seasonEntry(message.guild.id,who.id);
         const card = await views.statsCard(who,c,scope,attachments(message));
         try { return await send(message,card); }
         catch(error) {

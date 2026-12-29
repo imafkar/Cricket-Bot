@@ -2,6 +2,7 @@
 // Keep the live checkpoint until the result and all player rows commit together.
 const path = require("node:path");
 
+const insights = require("./insights");
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS matches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -20,6 +21,14 @@ CREATE TABLE IF NOT EXISTS player_matches (
     maidens INTEGER NOT NULL, catches INTEGER NOT NULL, drops INTEGER NOT NULL,
     PRIMARY KEY (match_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS player_details (
+    match_id INTEGER NOT NULL, user_id TEXT NOT NULL,
+    fast50 INTEGER, fast100 INTEGER, keeper_catches INTEGER, hat_tricks INTEGER,
+    t20 INTEGER, pressure_balls INTEGER, pressure_runs INTEGER, pressure_bowled INTEGER,
+    pressure_cost INTEGER, pressure_wickets INTEGER, set_wickets INTEGER,
+    PRIMARY KEY(match_id,user_id),
+    FOREIGN KEY(match_id,user_id) REFERENCES player_matches(match_id,user_id)
+);
 CREATE INDEX IF NOT EXISTS idx_player ON player_matches (guild_id, user_id);
 CREATE TABLE IF NOT EXISTS cups (channel_id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS last_games (channel_id TEXT PRIMARY KEY, data TEXT NOT NULL, saved_at INTEGER NOT NULL);
@@ -27,6 +36,21 @@ CREATE TABLE IF NOT EXISTS live_lobbies (channel_id TEXT PRIMARY KEY, data TEXT 
 `;
 
 const LEADERBOARDS = {
+    impact: {label:"Mid Wicket MVP points",value:"SUM(runs+20*wickets+10*catches)",format:v=>v+" pts",note:"1 per run · 20 per wicket · 10 per catch"},
+    high: {label:"Highest score",value:"MAX(runs)",format:v=>v+" runs"},
+    fifties: {label:"Most fifties",value:"SUM(runs BETWEEN 50 AND 99)",format:String},
+    hundreds: {label:"Most hundreds",value:"SUM(runs>=100)",format:String},
+    fours: {label:"Most fours",value:"SUM(fours)",format:String},
+    sixes: {label:"Most sixes",value:"SUM(sixes)",format:String},
+    fast50: {label:"Fastest fifty",value:"MIN(fast50)",asc:true,format:v=>v+" balls"},
+    fast100: {label:"Fastest hundred",value:"MIN(fast100)",asc:true,format:v=>v+" balls"},
+    bowlavg: {label:"Best bowling average",value:"1.0*SUM(runs_conceded)/SUM(wickets)",asc:true,having:"SUM(wickets)>=3",note:"Minimum 3 wickets",format:v=>v.toFixed(2)},
+    bowlsr: {label:"Best bowling strike rate",value:"1.0*SUM(balls_bowled)/SUM(wickets)",asc:true,having:"SUM(wickets)>=3",note:"Minimum 3 wickets",format:v=>v.toFixed(2)},
+    figures: {label:"Best bowling figures",value:"MAX(wickets*100000-runs_conceded)",format:v=>Math.ceil(v/100000)+"–"+(Math.ceil(v/100000)*100000-v)},
+    threes: {label:"Most 3–4 wicket hauls",value:"SUM(wickets BETWEEN 3 AND 4)",format:String},
+    fives: {label:"Most 5+ wicket hauls",value:"SUM(wickets>=5)",format:String},
+    hats: {label:"Most hat-tricks",value:"SUM(hat_tricks)",format:String},
+    keeper: {label:"Most keeper catches",value:"SUM(keeper_catches)",format:String},
     runs: { label: "Most runs", value: "SUM(runs)", format: v => `${v} runs` },
     wickets: { label: "Most wickets", value: "SUM(wickets)", format: v => `${v} wkts` },
     wins: { label: "Most wins", value: "SUM(outcome = 'W')", format: v => `${v} wins` },
@@ -54,6 +78,7 @@ function migrate() {
     if (existing && version < 3 && !db.memory) backup();
     db.transaction(() => {
         db.exec(SCHEMA);
+        insights.migrate(db);
         if (version < 3) {
             // In v2 a tie-break sometimes changed only the result text and winner column.
             for (const row of db.prepare("SELECT id, winner, result, summary FROM matches WHERE winner IN ('A','B') AND result LIKE '%(Super Over)'").all()) {
@@ -66,6 +91,7 @@ function migrate() {
 
 function open(file = path.join(__dirname, "cricketbot.db")) {
     try {
+        ratingCache.clear();
         const Database = require("better-sqlite3");
         db = new Database(file);
         db.exec("PRAGMA journal_mode = WAL;");
@@ -96,7 +122,22 @@ function recordMatch({ lobby, summary, winner, result, ranked, potmId, rows }) {
         const insert = db.prepare(`
             INSERT INTO player_matches VALUES (@matchId, @guildId, @userId, @name, @outcome, @ranked, @potm, @batted, @out,
                 @runs, @balls, @fours, @sixes, @wickets, @ballsBowled, @runsConceded, @maidens, @catches, @drops)`);
-        for (const row of rows) insert.run({ matchId: lastInsertRowid, guildId: lobby.guildId, ...row });
+        const detail=db.prepare(`INSERT INTO player_details
+            (match_id,user_id,fast50,fast100,keeper_catches,hat_tricks,t20,pressure_balls,pressure_runs,
+             pressure_bowled,pressure_cost,pressure_wickets,set_wickets) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+        const saveInsights=insights.insights(db);
+        for (const row of rows) {
+            insert.run({matchId:lastInsertRowid,guildId:lobby.guildId,...row});
+            saveInsights(lastInsertRowid,row.userId,summary,lobby.match?.histories);
+            const stats=(summary.innings||[]).map(i=>i.stats?.[row.userId]).filter(Boolean);
+            if(!stats.length)continue;
+            const sum=k=>stats.reduce((n,s)=>n+(s[k]||0),0);
+            const t20=Number(summary.overs===20 && summary.innings.some(i=>i.order?.length===11));
+            detail.run(lastInsertRowid,row.userId,sum("fast50")||null,sum("fast100")||null,
+                summary.players?.[row.userId]?.role==="wk"?row.catches:0,sum("hatTricks"),t20,
+                sum("pressureBalls"),sum("pressureRuns"),sum("pressureBowled"),sum("pressureCost"),
+                sum("pressureWickets"),sum("setWickets"));
+        }
         return Number(lastInsertRowid);
     })();
 }
@@ -148,8 +189,14 @@ function career(guildId, userId, scope = "all") {
             SUM(ranked) ranked, SUM(potm) potm, SUM(batted) innings, SUM(out) outs, SUM(runs) runs, SUM(balls) balls,
             SUM(fours) fours, SUM(sixes) sixes, SUM(runs >= 50 AND runs < 100) fifties, SUM(runs >= 100) hundreds,
             SUM(wickets) wickets, SUM(balls_bowled) ballsBowled, SUM(runs_conceded) runsConceded,
-            SUM(maidens) maidens, SUM(wickets >= 5) fives, SUM(catches) catches, SUM(drops) drops
-        FROM player_matches WHERE guild_id = ? AND user_id = ?${filter}`).get(guildId, userId);
+            SUM(maidens) maidens, SUM(wickets >= 5) fives, SUM(catches) catches, SUM(drops) drops,
+            SUM(wickets BETWEEN 3 AND 4) threes, SUM(balls_bowled>0) spells,
+            SUM(out=1 AND runs=0 AND balls>0) ducks, SUM(out=1 AND runs=0 AND balls=1) golden,
+            COUNT(d.match_id) tracked, MIN(fast50) fast50, MIN(fast100) fast100,
+            SUM(keeper_catches) keeper, SUM(hat_tricks) hats, SUM(t20) t20,
+            SUM(pressure_balls) pb,SUM(pressure_runs) pr,SUM(pressure_bowled) pd,
+            SUM(pressure_cost) pc,SUM(pressure_wickets) pw,SUM(set_wickets) setWickets
+        FROM player_matches LEFT JOIN player_details d USING(match_id,user_id) WHERE guild_id = ? AND user_id = ?${filter}`).get(guildId, userId);
     if (!total.matches) return null;
     total.best = db.prepare(`SELECT runs, out FROM player_matches WHERE guild_id = ? AND user_id = ?${filter} AND batted = 1 ORDER BY runs DESC, out ASC LIMIT 1`).get(guildId, userId);
     total.bestBowling = db.prepare(`SELECT wickets, runs_conceded runs FROM player_matches WHERE guild_id = ? AND user_id = ?${filter} AND balls_bowled > 0 ORDER BY wickets DESC, runs_conceded ASC LIMIT 1`).get(guildId, userId);
@@ -161,14 +208,29 @@ function career(guildId, userId, scope = "all") {
     return total;
 }
 
+function profileRanks(guildId,userId){
+    const year=new Date().getUTCFullYear();
+    const season=ratings(guildId,year);
+    const entry=season.find(p=>p.uid===userId);
+    const totals=db.prepare(`SELECT * FROM (
+        SELECT user_id, SUM(runs) runs, SUM(wickets) wickets, SUM(catches) catches, SUM(potm) potm,
+        RANK() OVER (ORDER BY SUM(runs) DESC) battingRank,
+        RANK() OVER (ORDER BY SUM(wickets) DESC) bowlingRank,
+        RANK() OVER (ORDER BY SUM(catches) DESC) fieldingRank,
+        RANK() OVER (ORDER BY SUM(potm) DESC) awardRank
+        FROM player_matches WHERE guild_id=? AND ranked=1 GROUP BY user_id
+    ) WHERE user_id=?`).get(guildId,userId);
+    return {...totals,year,entry,rating:entry?.rating,seasonRank:entry?.rank};
+}
+
 function leaderboard(guildId, metric) {
     const def = LEADERBOARDS[metric];
     if (!db || !Object.hasOwn(LEADERBOARDS, metric)) return [];
     return db.prepare(`
-        SELECT user_id userId, name, COUNT(*) matches, ${def.value} score, MAX(match_id)
-        FROM player_matches WHERE guild_id = ? AND ranked = 1
+        SELECT user_id userId, name, COUNT(*) matches, ${def.value} score, MAX(player_matches.match_id)
+        FROM player_matches LEFT JOIN player_details USING(match_id,user_id) WHERE guild_id = ? AND ranked = 1
         GROUP BY user_id HAVING ${def.having || `${def.value} > 0`}
-        ORDER BY score ${def.asc ? "ASC" : "DESC"}, matches ASC LIMIT 10`).all(guildId);
+        ORDER BY score ${def.asc ? "ASC" : "DESC"}, matches ASC, user_id ASC LIMIT 10`).all(guildId);
 }
 
 function history(guildId, limit = 10) {
@@ -181,32 +243,24 @@ function getMatch(guildId, id) {
     return row ? { ...JSON.parse(row.summary), result: row.result, id } : null;
 }
 
-// Ratings use only the human, ranked rows. Replay chronologically so a late
-// tie-break automatically revises the subsequent ratings in that season.
-function ratings(guild, year) {
-    const rows = db.prepare(`SELECT p.match_id id, p.user_id uid, p.name, p.outcome
-        FROM player_matches p JOIN matches m ON m.id=p.match_id
-        WHERE p.guild_id=? AND p.ranked=1 AND m.played_at>=? AND m.played_at<? ORDER BY p.match_id`)
-        .all(guild, Date.UTC(year,0,1), Date.UTC(year+1,0,1));
-    const table = new Map();
-    for (const game of Map.groupBy(rows, r => r.id).values()) {
-        for (const p of game) {
-            if (!table.has(p.uid)) table.set(p.uid, { uid:p.uid, rating:1000, games:0 });
-            const entry = table.get(p.uid);
-            entry.name = p.name;
-            entry.games++;
-        }
-        const mean = side => {
-            const team = game.filter(p => p.outcome === side);
-            return team.reduce((sum,p) => sum + table.get(p.uid).rating, 0) / team.length;
-        };
-        if (game.some(p => p.outcome === "W") && game.some(p => p.outcome === "L")) {
-            const change = Math.round(24 / (1 + 10 ** ((mean("W") - mean("L")) / 400)));
-            for (const p of game) table.get(p.uid).rating += p.outcome === "W" ? change : -change;
-        }
-    }
-    return [...table.values()].sort((a,b) => b.rating - a.rating || b.games - a.games);
+// Completed scorecards are immutable for rating purposes. A Super Over
+// changes the winner but does not alter these performance inputs.
+const ratingCache=new Map();
+function ratings(guild,year){
+    const key=guild+"/"+year;
+    const latest=db.prepare("SELECT MAX(id) id FROM matches WHERE guild_id=? AND played_at>=? AND played_at<?")
+        .get(guild,Date.UTC(year,0,1),Date.UTC(year+1,0,1)).id;
+    const hit=ratingCache.get(key);
+    if(hit && hit.latest===latest)return hit.rows;
+    const rows=insights.season(db,guild,year);
+    if(ratingCache.size>=32)ratingCache.delete(ratingCache.keys().next().value);
+    ratingCache.set(key,{latest,rows});
+    return rows;
 }
+function seasonEntry(guild,id){
+    return ratings(guild,new Date().getUTCFullYear()).find(p=>p.uid===id);
+}
+function profilePage(guild,id,scope,page){return insights.pageData(db,guild,id,scope,page);}
 
 function headToHead(guild, a, b) {
     const results = db.prepare(`SELECT a.outcome, json_extract(m.summary, '$.players."' || a.user_id || '".side') as sa,
@@ -229,7 +283,7 @@ function readRows(table) {
     });
 }
 function loadLobbies() { return db ? readRows("live_lobbies") : []; }
-function close() { db?.close(); db = null; checkpoint = null; }
+function close() { ratingCache.clear(); db?.close(); db = null; checkpoint = null; }
 
 function logAbsence(guild,player,game,now=Date.now()){
     if(!db)return;
@@ -243,7 +297,7 @@ function cooldown(guild,player,now=Date.now()){
     return until>now?until:0;
 }
 module.exports = {
-    logAbsence,cooldown,
+    seasonEntry,profilePage,profileRanks,logAbsence,cooldown,
     LEADERBOARDS, open, close, backup, ratings, headToHead, commitGame, loadFinished, cup, available, recordMatch, setResult, career, leaderboard, history, getMatch,
     saveLobby, deleteLobby, loadLobbies
 };

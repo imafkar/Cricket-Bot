@@ -42,7 +42,7 @@ function careerFigures(c) {
             ["Overs",overs(c.ballsBowled)], ["Average",c.wickets ? (c.runsConceded/c.wickets).toFixed(2) : "–"],
             ["Economy",c.ballsBowled ? (6*c.runsConceded/c.ballsBowled).toFixed(2) : "–"],
             ["Best figures",c.bestBowling ? c.bestBowling.wickets+"-"+c.bestBowling.runs : "–"],
-            ["5W / Maidens",c.fives+" / "+c.maidens]
+            ["3–4W / 5W+",(c.threes??0)+" / "+c.fives]
         ]}
     ];
 }

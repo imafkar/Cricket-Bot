@@ -21,6 +21,7 @@ try {
 // Sized so the text stays readable when a phone shrinks it to fit the chat.
 const W = 880, PAD = 20, IN = 22, INNER = W - PAD * 2;
 const arena = require("./arena");
+const brand = require("./brand");
 const INK = { bg: "#080E2A", panel: "#111E46", raised: "#21366C", line: "#405383", text: "#FFFFFF", soft: "#C2D1F5", A: "#ff7d9c", B: "#65c6ff", bot: "#d5e2ff", gold: "#ffda55" };
 const FALLBACK = '"Segoe UI", "Noto Sans", "Noto Sans CJK SC", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
@@ -194,7 +195,7 @@ function lobbyImage({mode, teams, overs, toss, status}) {
     const rowH=count>7?55:65, top=218, bottom=top+count*rowH;
     const p=page(bottom+77,W,true), {g}=p;
     p.box(0,0,W,60,arena.gradient(g,0,0,W,0,"#142956","#080f25","#152854"),0);
-    headline(p,"MID WICKET",18,42,36,200);
+    brand(g,0,0,60);
     p.label(mode.toUpperCase()+"   /   LOBBY",W/2,41,{...middle,size:31,max:366,min:25});
     const stateColor=status==="IN PLAY"?"#74caff":"#63efbf";
     const sw=p.width(status,"MW Label",29);
@@ -329,7 +330,8 @@ function liveImage(b, inn) {
     g.restore();
     if (b.need) {
         p.box(0,h,w,60,"#06132c",0);
-        type(b.need,w/2,h+45,46,w-28,{...center,color:"#ffda55"});
+        brand(g,0,h,60);
+        type(b.need,(w+118)/2,h+45,46,w-146,{...center,color:"#ffda55"});
     }
 
     const png = p.done();
@@ -406,9 +408,10 @@ function masthead(p,s,title) {
     const {g}=p;
     p.box(0,0,W,64,arena.gradient(g,0,0,W,0,"#132f77","#080d26","#133465"),0);
     p.box(0,62,W,2,arena.gradient(g,0,0,W,0,"#2362d7","#ffdf8a","#2362d7"),0);
-    headline(p,title,20,46,41,495);
+    brand(g,0,0,62);
+    headline(p,title,140,46,41,530);
     const mode = s.superOver ? "SUPER OVER" : f.plural(s.overs,"over").toUpperCase();
-    p.label("MID WICKET   /   "+mode,W-20,44,{...right,size:30,max:325,min:23});
+    p.label(mode,W-20,44,{...right,size:30,max:176,min:23});
 }
 function teamBar(p,s,side,y,score,overs) {
     const {g}=p, t=theme(side);
@@ -664,7 +667,8 @@ function statsImage(summary) {
     const rowH = 60, height = t => 78 + t.rows.length * rowH + 10;
     const p = page(112 + teams.reduce((s, t) => s + height(t) + 18, 0) + PAD - 18);
     const x = PAD + IN, right = PAD + INNER - IN, wide = INNER - IN * 2, cols = [["RUNS", right - 300], ["BOWLING", right - 128], ["CATCHES", right]];
-    p.text("PLAYER STATS", PAD, 80, { font: "MW Score", size: 54 });
+    brand(p.g,0,12,80);
+    p.text("PLAYER STATS", 177, 80, { font: "MW Score", size: 54 });
     if (summary.live) p.label("LIVE", PAD + INNER, 76, { size: 32, color: INK.gold, align: "right" });
 
     let y = 112;
@@ -764,7 +768,8 @@ async function potmImage(summary, avatar = null) {
     g.restore();
     trophy(p,123,128);
     const start=265, max=portrait?417:590;
-    p.label("PLAYER OF THE MATCH",start,66,{size:43,color:"#ffdb71",max,min:34});
+    brand(g,start,13,60);
+    p.label("PLAYER OF THE MATCH",start+130,59,{size:41,color:"#ffdb71",max:max-130,min:28});
     p.box(start,83,max,2,gold,0);
     p.player(player.name.toUpperCase(),start,165,{font:"MW Score",size:89,min:51,max,isBot:player.isBot});
     if (portrait) {
@@ -827,7 +832,10 @@ async function profileImage(user, c, scope = "all", avatar = null) {
         headline(p,initials.toUpperCase(),74,97,58,88,{...middle,color:INK.text});
     }
     g.restore();
-    p.label("MID WICKET   /   "+(scope==="all"?"ALL MATCHES":scope.toUpperCase()),150,50,{size:31,color:INK.gold});
+    brand(g,150,6,55);
+    const season=c.season;
+    const scopeLabel=scope==="all"?"ALL MATCHES":scope.toUpperCase();
+    p.label(scopeLabel+(season?.rank?"   /   SEASON #"+season.rank:""),260,45,{size:31,max:294,min:20,color:INK.gold});
     p.player(user.name.toUpperCase(),148,122,{font:"MW Score",size:75,min:44,max:395});
     p.label("FORM   /   LATEST FIRST",W-22,50,{...right,size:28});
     const colors={W:"#61edbd",L:"#ff8ea0",T:"#ffda66"};
@@ -852,7 +860,8 @@ async function profileImage(user, c, scope = "all", avatar = null) {
     f.careerFigures(c).forEach(({title,metric,value,rows},i)=>{
         const x=i*444, palette=i?blue:crimson;
         band(x,289,436,114,palette.gradient[1],palette.gradient[0]);
-        p.label(title.toUpperCase(),x+18,333,{size:35,color:INK.text});
+        const place=i?season?.bowlRank:season?.batRank;
+        p.label(title.toUpperCase()+(place?"  #"+place:""),x+18,333,{size:35,max:188,min:22,color:INK.text});
         p.label(metric.toUpperCase(),x+18,382,{size:30,color:"#e6eeff"});
         headline(p,value,x+418,375,84,222,right);
         rows.forEach(([label,v],j)=>{
