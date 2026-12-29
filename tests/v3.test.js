@@ -109,6 +109,7 @@ test("locked picks, fielder and catch survive consecutive database reopenings",a
     const restored=await restart(saved);
     const b=restored.match.ball;
     assert.equal(b.phase,"CATCH"); assert.equal(b.fielderId,old.fielderId); assert.equal(b.cField,old.cField);
+    if(b.cField===null)await w.pick(b.fielderId,1);
     await w.pick("10",b.cField);
     await until(()=>engine.cur(restored.match).wickets===1);
     assert.equal(engine.cur(restored.match).balls,1);

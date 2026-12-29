@@ -152,7 +152,7 @@ test("bug 3: a number that arrives as time runs out is handled once, without err
     const id = l.match.ball.id;
     await w.pick("200", 2);
     await wait(199);
-    await w.pick("100", 3);
+    await w.press("100", "pk:"+id+"B:3");
     await until(() => l.match.ball?.id !== id);
     const inn = engine.cur(l.match);
     assert((inn.balls === 1 && inn.score === 3) || (inn.balls === 0 && inn.afkBat["100"] === 1));
@@ -164,16 +164,21 @@ test("bug 3: a number that arrives as time runs out is handled once, without err
 test("bug 4: simultaneous matching numbers start one catch", async () => {
     const { w, l } = await twoPlayers();
     for (let n = 0; n < 15; n++) {
+        engine.cur(l.match).caps["200"]=120;
         await face(l, "100", "200");
         const before = engine.cur(l.match).balls;
+        const shot=n%2?4:3;
+        // Exercise the catch race without triggering a direct repeat dismissal.
+
         const key = `${l.match.ball.id}B`; // four taps on the same card, including double taps
-        await Promise.all([["100", 3], ["200", 3], ["100", 3], ["200", 5]].map(([id, n]) => w.press(id, `pk:${key}:${n}`)));
+        await Promise.all([["100", shot], ["200", shot], ["100", shot], ["200", 5]].map(([id, n]) => w.press(id, `pk:${key}:${n}`)));
         await until(() => l.match.ball?.phase === "CATCH");
         assert.equal(engine.cur(l.match).balls, before);
         const fielder = l.match.ball.fielderId;
         await wait(3);
         assert.equal(l.match.ball.fielderId, fielder);
         assert.equal(l.match.ball.cBat, null, "a double tap is not a catch pick");
+        if(l.match.ball.cField===null)await w.pick(fielder,1);
         const theirs = l.match.ball.cField;
         assert.notEqual(theirs, null);
         await w.pick("100", theirs % 3 + 1); // dodge the catch
@@ -200,15 +205,15 @@ test("bug 6: three misses really move a batter to last, six are out", async () =
     const bowler = l.teamB.find(p => p.isBot && engine.canBowl(p)).id;
     await face(l, "100", bowler);
     const inn = engine.cur(l.match);
-    await until(() => inn.afkBat["100"] === 3);
+    await until(() => inn.deferred?.["100"] === true);
     await until(() => w.channel.all.some(m => m.files?.[0]?.name === "retired.png"));
     assert.equal(inn.stats["100"].out, false);
     assert.notEqual(inn.striker, "100");
     assert.equal(inn.order.at(-1), "100");
-    inn.nonStriker = "100"; inn.afkBat["100"] = 5;
+    inn.nonStriker = "100"; inn.afkBat["100"] = 2;
     await face(l, "100", bowler);
     await until(() => inn.dismissed.includes("100"));
-    assert.match(inn.stats["100"].dismissal, /timed out/);
+    assert.match(inn.stats["100"].dismissal, /retired out/);
     config.PICK_TIMEOUT_MS = 5000; config.IDLE_BALLS_BEFORE_PAUSE = 8;
     await setup.close(l);
 });
@@ -227,7 +232,8 @@ test("picks are checked: wrong player, wrong range, twice", async () => {
     const { w, l } = await twoPlayers();
     await face(l, "100", "200", "bowl");
     assert.match((await w.pick("999", 1)).replies[0].content, /not batting or bowling/);
-    assert.match((await w.pick("100", 6)).replies[0].content, /0 to 4/);
+    engine.cur(l.match).stats["100"].power={over:0,zeros:0,sixes:2,high:2};
+    assert.match((await w.pick("100", 6)).replies[0].content, /0 to 5/);
     await w.pick("100", 2);
     assert.match((await w.pick("100", 3)).replies[0].content, /already locked in/);
     assert.doesNotMatch(JSON.stringify(w.channel.live.get(l.cardId)?.embeds), /Bat 2/, "the pick stays secret");
@@ -314,7 +320,29 @@ test("stats, leaderboards, history and saved scorecards", async () => {
     assert(row.ranked >= 1 && row.runs >= total.runs);
     for (const metric of Object.keys(db.LEADERBOARDS)) { await w.say("100", `-lb ${metric}`); await w.press("100", "ld", { values: [metric] }); }
     if (l.match.result.winner !== "T") assert(db.leaderboard("guild", "wins").length >= 1, JSON.stringify([l.match.result, row]));
-    await w.say("100", "-stats"); await w.say("100", "-stats @x", { mention: "200" }); await w.say("100", "-stats @y", { mention: "777" });
+    await w.say("100", "-stats");
+    const own = w.channel.last();
+    assert.equal(own.files[0].name,"profile.png");
+    assert.equal(own.embeds[0].fields,undefined);
+    assert.deepEqual(own.components[0].components.map(b=>b.label),["All matches","Ranked","Practice"]);
+    await w.say("100", "-stats @x", { mention: "200" });
+    const other = w.channel.last();
+    const ranked = (await w.press("100",other.components[0].components[1].custom_id,{message:other})).updated;
+    assert.equal(ranked.embeds[0].author.name, "user200");
+    assert.ok(ranked.components[0].components[1].disabled);
+    assert.match(ranked.files[0].description,/Ranked/);
+    assert.deepEqual(ranked.attachments,[]);
+    await w.say("100", "-stats @y", { mention: "777" });
+    const empty=w.channel.last();
+    assert.match(empty.embeds[0].title,/No games/);
+    const practice=(await w.press("100","profile:777:practice",{message:empty})).updated;
+    assert.equal(practice.files.length,0);
+    assert.match(practice.embeds[0].title,/Practice/);
+    w.channel.guild={members:{me:{}}};
+    w.channel.permissionsFor=()=>({has:k=>k!=="AttachFiles"});
+    await w.say("100","-stats");
+    assert.match(w.channel.last().embeds[0].fields[0].name,/Batting/);
+    delete w.channel.guild;
     await w.say("100", "-history"); await w.say("100", "-raw"); await w.say("100", "-sb");
     const opened = await w.press("100", "hs", { values: [String(l.matchId)] });
     assert.equal(opened.replies[0].files[0].name, "scorecard.png");
@@ -348,6 +376,7 @@ test("dropdowns: openers and first bowler, then every wicket and over", async ()
     // A wicket asks the batting captain. The player who was due in goes back to waiting.
     const due = engine.availableBatters(inn)[0], wanted = engine.availableBatters(inn).at(-1), out = inn.striker;
     findPlayer(l, out).role = "alr";
+    inn.stats[out].runs=30;
     flow.clearTimers(l);
     Object.assign(l.match.ball, { bat: null, bowl: null, locked: false });
     findPlayer(l, out).isBot = findPlayer(l, first).isBot = false;

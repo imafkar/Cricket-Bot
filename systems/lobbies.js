@@ -3,7 +3,7 @@ const crypto = require("node:crypto");
 const config = require("../config");
 const db = require("../database/db");
 const { autoAssignRoles } = require("./roleManager");
-const { allPlayers, findPlayer, teamOf, sideOf, other } = require("./players");
+const { teamSizeError, allPlayers, findPlayer, teamOf, sideOf, other } = require("./players");
 
 const lobbies = new Map();   // channelId -> lobby being set up or played
 const finished = new Map();  // channelId -> last completed lobby, for rematches
@@ -67,6 +67,7 @@ function settle(lobby) {
             const pick = (current && !current.isBot && current) || team.find(p => !p.isBot) || team[0];
             lobby[key] = pick?.id || null;
         }
+        if (!team.some(p => p.id === lobby.vice?.[side] && p.id !== lobby[key])) delete lobby.vice?.[side];
     }
     // An unfinished toss may be waiting on somebody who has just moved.
     if (lobby.toss && !lobby.toss.decision) lobby.toss = null;
@@ -82,7 +83,7 @@ function addPlayer(lobby, info) {
     const player = makePlayer(info);
 
     // A person takes the seat of a bot that was only filling a gap.
-    if (!player.isBot) {
+    if (!player.isBot && lobby.teamA.length === lobby.teamB.length) {
         const side = ["A", "B"]
             .filter(s => teamOf(lobby, s).some(p => p.filler))
             .sort((a, b) => humans(teamOf(lobby, a)) - humans(teamOf(lobby, b)))[0];
@@ -176,7 +177,7 @@ function switchSide(lobby, id) {
     const from = sideOf(lobby, id), to = other(from);
     const target = teamOf(lobby, to), bot = target.find(p => p.isBot);
     if (bot) { swapPlayers(lobby, id, bot.id); return true; }
-    if (target.length >= config.MAX_TEAM || target.length > teamOf(lobby, from).length) return false;
+    if (target.length >= config.MAX_TEAM || target.length >= teamOf(lobby, from).length) return false;
     const team = teamOf(lobby, from);
     target.push(...team.splice(team.findIndex(p => p.id === id), 1));
     settle(lobby);
@@ -210,8 +211,7 @@ function setCaptain(lobby, id) {
 
 /** What still has to happen before the match can start. */
 function readiness(lobby) {
-    const teams = lobby.mode === "duel" ? lobby.teamA.length === 1 && lobby.teamB.length === 1 :
-        lobby.teamA.length >= config.MIN_TEAM && lobby.teamB.length >= config.MIN_TEAM;
+    const teams = !teamSizeError(lobby);
     const overs = Number.isInteger(lobby.overs);
     const toss = Boolean(lobby.toss?.decision);
     return { teams, overs, toss, all: teams && overs && toss };

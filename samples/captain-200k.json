@@ -1,0 +1,246 @@
+{
+  "seed": 571280431,
+  "count": 200000,
+  "results": [
+    {
+      "mode": "equal",
+      "style": "attack",
+      "n": 20000,
+      "start": 571280431,
+      "wins": 9764,
+      "ties": 65,
+      "pointsPct": 48.9825,
+      "flips": 4490,
+      "decisive": 9935,
+      "changed": 4555,
+      "allSixPct": 37.5925,
+      "firstBalls": 87.632,
+      "firstRuns": 297.4775,
+      "allOutPct": 94.185,
+      "totals": {
+        "BAT": {
+          "players": 160000,
+          "bat": 9.79361875,
+          "bowl": 0,
+          "runs": 33.965375,
+          "wkts": 0,
+          "field": 0.5351,
+          "caught": 0.21898125,
+          "turns": 11.79868125,
+          "under6": 0.21134375,
+          "idle": 0.00121875
+        },
+        "WK": {
+          "players": 40000,
+          "bat": 9.793575,
+          "bowl": 0,
+          "runs": 33.9437,
+          "wkts": 0,
+          "field": 5.35905,
+          "caught": 2.19625,
+          "turns": 16.60285,
+          "under6": 0.02275,
+          "idle": 0
+        },
+        "AR": {
+          "players": 80000,
+          "bat": 7.764775,
+          "bowl": 9.7003125,
+          "runs": 26.4621125,
+          "wkts": 1.1759125,
+          "field": 0.53575,
+          "caught": 0.218425,
+          "turns": 18.999325,
+          "under6": 0.0120125,
+          "idle": 0.00135
+        },
+        "BOWL": {
+          "players": 160000,
+          "bat": 4.1460375,
+          "bowl": 15.42028125,
+          "runs": 13.42621875,
+          "wkts": 1.67124375,
+          "field": 0.53516875,
+          "caught": 0.2185125,
+          "turns": 20.44763125,
+          "under6": 0.00000625,
+          "idle": 0
+        }
+      }
+    },
+    {
+      "mode": "equal",
+      "style": "cautious",
+      "n": 20000,
+      "start": 571300431,
+      "wins": 10861,
+      "ties": 72,
+      "pointsPct": 54.485,
+      "flips": 4481,
+      "decisive": 9929,
+      "changed": 4551,
+      "allSixPct": 49.49,
+      "firstBalls": 105.69135,
+      "firstRuns": 312.6762,
+      "allOutPct": 66.78,
+      "totals": {
+        "BAT": {
+          "players": 160000,
+          "bat": 12.8521125,
+          "bowl": 0,
+          "runs": 37.81586875,
+          "wkts": 0,
+          "field": 0.55258125,
+          "caught": 0.21963125,
+          "turns": 14.9179875,
+          "under6": 0.15833125,
+          "idle": 0.00098125
+        },
+        "WK": {
+          "players": 40000,
+          "bat": 12.8352,
+          "bowl": 0,
+          "runs": 37.7497,
+          "wkts": 0,
+          "field": 5.5153,
+          "caught": 2.194725,
+          "turns": 19.86665,
+          "under6": 0.01745,
+          "idle": 0
+        },
+        "AR": {
+          "players": 80000,
+          "bat": 9.1603625,
+          "bowl": 11.1410625,
+          "runs": 28.4889875,
+          "wkts": 0.9880125,
+          "field": 0.55005,
+          "caught": 0.2169625,
+          "turns": 21.8962375,
+          "under6": 0.0018125,
+          "idle": 0.0003375
+        },
+        "BOWL": {
+          "players": 160000,
+          "bat": 4.20700625,
+          "bowl": 19.27756875,
+          "runs": 12.860225,
+          "wkts": 1.65815625,
+          "field": 0.55390625,
+          "caught": 0.21929375,
+          "turns": 24.38410625,
+          "under6": 0.00000625,
+          "idle": 0
+        }
+      }
+    },
+    {
+      "mode": "both",
+      "style": "attack",
+      "n": 10000,
+      "start": 571320431,
+      "wins": 5857,
+      "ties": 27,
+      "pointsPct": 58.705
+    },
+    {
+      "mode": "both",
+      "style": "cautious",
+      "n": 10000,
+      "start": 571330431,
+      "wins": 4963,
+      "ties": 37,
+      "pointsPct": 49.815
+    },
+    {
+      "mode": "bowling",
+      "style": "attack",
+      "n": 10000,
+      "start": 571340431,
+      "wins": 5821,
+      "ties": 26,
+      "pointsPct": 58.34
+    },
+    {
+      "mode": "bowling",
+      "style": "cautious",
+      "n": 10000,
+      "start": 571350431,
+      "wins": 5004,
+      "ties": 28,
+      "pointsPct": 50.18
+    },
+    {
+      "mode": "BAT",
+      "style": "attack",
+      "n": 15000,
+      "start": 571360431,
+      "wins": 7436,
+      "ties": 53,
+      "pointsPct": 49.75
+    },
+    {
+      "mode": "BAT",
+      "style": "cautious",
+      "n": 15000,
+      "start": 571375431,
+      "wins": 7616,
+      "ties": 37,
+      "pointsPct": 50.89666666666667
+    },
+    {
+      "mode": "WK",
+      "style": "attack",
+      "n": 15000,
+      "start": 571390431,
+      "wins": 7494,
+      "ties": 58,
+      "pointsPct": 50.153333333333336
+    },
+    {
+      "mode": "WK",
+      "style": "cautious",
+      "n": 15000,
+      "start": 571405431,
+      "wins": 7618,
+      "ties": 49,
+      "pointsPct": 50.95
+    },
+    {
+      "mode": "AR",
+      "style": "attack",
+      "n": 15000,
+      "start": 571420431,
+      "wins": 7801,
+      "ties": 50,
+      "pointsPct": 52.17333333333333
+    },
+    {
+      "mode": "AR",
+      "style": "cautious",
+      "n": 15000,
+      "start": 571435431,
+      "wins": 7689,
+      "ties": 44,
+      "pointsPct": 51.406666666666666
+    },
+    {
+      "mode": "BOWL",
+      "style": "attack",
+      "n": 15000,
+      "start": 571450431,
+      "wins": 7948,
+      "ties": 38,
+      "pointsPct": 53.11333333333334
+    },
+    {
+      "mode": "BOWL",
+      "style": "cautious",
+      "n": 15000,
+      "start": 571465431,
+      "wins": 7943,
+      "ties": 68,
+      "pointsPct": 53.18
+    }
+  ]
+}

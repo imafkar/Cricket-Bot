@@ -2,18 +2,9 @@
 
 ## A delivery
 
-Pick a number on the match card. A short private confirmation shows your pick and clears automatically. The card shows who has picked. Once the previous delivery and any captain decisions are settled, the card counts down 3, 2, 1 before the next human turn, and then the number buttons switch on. The public view shows who has picked and reveals the numbers when the delivery is settled. A different pick from the bowler scores the batter's number of runs. A matching pick bowls an all-rounder or bowler. A batter or keeper instead gets a catch chance. The batter and selected fielder each pick 1–3. Equal picks mean out. A dropped catch scores zero runs.
+Tap **My options** for your legal picks and repeat warning. Different numbers score the shot. Matching numbers give a catch or direct wicket according to your role, pre-ball score and consecutive picks. A dropped catch scores half rounded up. See [full rules and examples](RULES.md).
 
-| Role | Batting range | Can bowl | Matching picks |
-|---|---|---|---|
-| BAT | 0–6 | No | Catch chance |
-| WK | 0–6 | No | Catch chance |
-| ALR | 0–6 | Yes | Bowled |
-| BOWL | 0–4 | Yes | Bowled |
-
-An over is six legal balls. Odd scores swap ends and the ends also swap after an over. A regular innings ends at the target, the overs limit or one remaining batter. Duellists play as all-rounders with a single wicket. A tied regular match offers a Super Over. Each side gets six balls and at most two wickets, or one for a duel. A tie-break updates the original win or loss. Its individual runs and wickets stay separate. A tied cup game replays.
-
-A missed normal turn is rebowled. A batter moves to the end of the order on the third miss if a reserve is available. Six misses mean a timed-out dismissal. A bowler who misses three turns is replaced if possible. For a catch, a missing batter is out, otherwise a missing fielder drops it. If more than one game is waiting for your DM, copy the turn code from the prompt and add your number, or tap the card in the correct channel.
+Use **-help protection**, **-help shots**, **-help catches**, **-help team** and **-help afk** in Discord.
 
 ## Start a game
 
@@ -29,7 +20,7 @@ A missed normal turn is rebowled. A batter moves to the end of the order on the 
 | `-pl`, `-hltma` | Repost the lobby or see time to expiry |
 | `-rematch` | Replay the last non-cup game with fresh autopilot settings |
 
-Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favours low numbers. Normal samples uniformly. Hard adapts to prior picks in the same role. Expert also weighs wickets, run requirements and balls left. Expert bot captains consider specialist roles and bowling returns. Catch picks stay random. The bot decision function receives no hidden current pick.
+Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favours low numbers. Normal considers the target, balls left, wickets and recent opponent picks. Hard relies more on those patterns. Expert also learns repeating sequences. Bowlers respect the striker's scoring limit. Expert bot captains consider specialist roles and bowling returns. Catch picks stay random. The bot decision function receives no hidden current pick.
 
 ## Classic setup
 
@@ -47,7 +38,7 @@ Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favour
 | `-dm` | Toggle additional DM prompts |
 | `-toss`, `-start`, `-yeet` | Toss, start or confirm deletion of the game |
 
-Both captains can start the toss by command or button. Only the calling captain calls the coin, and only the winning captain can choose to bat or bowl. The host and server administrators manage the remaining setup. Captains may change roles for their own team before play. Use the roster numbers shown on the lobby card. Team changes and role reassignment clear saved lineup plans, so set them after the roster is final.
+Teams must be equal before the toss and at match start (4–11 per side, or 1 vs 1 for a duel). Use `-fill` to balance the sides. Both captains can start the toss by command or button. Only the calling captain calls the coin, and only the winning captain can choose to bat or bowl. The host and server administrators manage the remaining setup. Captains may change roles for their own team before play. Use the roster numbers shown on the lobby card. Team changes and role reassignment clear saved lineup plans, so set them after the roster is final.
 
 ## Captain controls and live play
 
@@ -59,7 +50,12 @@ Both captains can start the toss by command or button. Only the calling captain 
 | `-np @player` | Nominate the next batter or bowler during play, overriding one turn |
 | `-pass 2` | Transfer your captaincy to a teammate. A bot captain delegates choices to the engine |
 | `-live` | Repost the current card or resume after a pause |
-| `-auto` | Toggle autopilot. Hosts can use `-auto @player` outside a cup |
+| `-auto` | Toggle autopilot. Hosts can use `-auto @player` in practice outside a cup |
+| `-vc @player` | Captain names a deputy |
+| `-acting @player` | Vote for an acting captain when both leaders are unavailable |
+| `-sub @outgoing @incoming` | Captain offers a human replacement, two per side per match |
+| `-break` | Captain uses the side’s one 60-second reconnect break |
+| `-ready` | Return to bowling and fielding duty |
 | `-ff` | Captain confirms a forfeit |
 | `-sb`, `-analysis`, `-raw` | Open scorecards, see the run chart or export CSV |
 
@@ -73,7 +69,7 @@ A host enters automatically with **-cup create 4** or **-cup create 8**. Players
 
 | Command | Use |
 |---|---|
-| `-stats`, `-profile @player` | Career, recent results, current win streak and badges |
+| `-stats`, `-profile @player` | Career, recent results, streak and badges. Switch between All matches, Ranked and Practice using the buttons, or open a filter directly with `-stats ranked` or `-stats practice`. |
 | `-profile ranked`, `-profile practice` | Filter by the player's eligibility. A mention also works |
 | `-lb [metric]` | Top ten by runs, wickets, wins, catches, potm, average, strike or economy |
 | `-season [year]` | Server rating table for the UTC calendar year |

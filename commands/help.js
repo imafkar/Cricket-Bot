@@ -16,10 +16,67 @@ const PAGES = {
 **How a ball works**
 The batter and the bowler each secretly pick a number on the match card.
 • **Different:** the batter scores the number they picked
-• **The same:** a BAT or WK player gets a catch chance, and an ALR or BOWL player is bowled
-• **Catch chance:** batter and fielder pick 1 to 3. The same number is out
+• **Matching picks** give a catch or a direct wicket based on role, score and repeats.
+Use **My options** for private limits. You have 30 seconds. See Protection, Catches and AFK in this menu.`
+    },
+    protection: {
+        label:"Protection and anti-spam",emoji:"🛡️",
+        text:`**Use your score BEFORE the ball.** A match gives 3 choices, 2 choices or a direct wicket.
+**BAT** 0–34 / 35–49 / 50+
+**WK** 0–29 / 30–44 / 45+
+**ALR** 0–14 / 15–29 / 30+
+**BOWL** 2 choices below 10, then direct out.
 
-BOWL players can bat with 0 to 4 only. You get 30 seconds to pick.`
+**Repeating a positive number**
+1st and 2nd · normal protection
+3rd and 4th · lose one level (3 → 2, 2 → out)
+5th onward · direct out if matched
+
+Start on 30 as BAT. Two sixes take you to 42. A third 6 matched by the bowler is out. Change to 4 and you have two choices again.
+
+Only your own picks count. Changing numbers, including playing 0, resets the streak. Drops, over changes and changing ends do not. A duel always ends the wicket on a match.`
+    },
+    shots: {
+        label:"Shots and hat-tricks",emoji:"🔥",
+        text:`**Defend with zero** for no runs. It counts as a ball. Limits per innings / per over
+BAT & WK · 6 / 2
+ALR · 2 / 1
+BOWL · 1 / 1
+
+**BOWL batting** · two sixes and three total selections of 4, 5 or 6 per over. 6 6 5 is legal. After that only 1–3 or an available zero remain. Drops count towards these limits.
+
+**Bowling** · 1–6. Two consecutive credited wickets unlock 0 on that bowler’s next delivery, even across overs. A double zero is always out. A wicketless ball resets the streak.
+
+Tap **My options** to see private controls and your allowances.`
+    },
+    catches: {
+        label:"Catches and drops",emoji:"🧤",
+        text:`The keeper gets half the chances when available. Other chances go to eligible fielders, including the bowler.
+
+Batter and fielder secretly pick from the displayed choices. Match to complete the catch. Fielders can tap **Catch info** for the batter’s last five catch choices this innings.
+
+A drop scores half the shot rounded up. 1 or 2 gives one run, 3 or 4 gives two, 5 or 6 gives three. Odd runs change ends.
+
+An absent batter is out. A missing fielder drops the catch and must use **-ready**. If both miss they get one retry.`
+    },
+    team: {
+        label:"Subs and captaincy",emoji:"🔄",
+        text:`**-vc @player** · name a deputy. A missed captain prompt hands control to the deputy.
+**-acting @player** · if leadership is unavailable, a majority of active human teammates can elect an acting captain within 60 seconds.
+**-sub @outgoing @incoming** · captain invites a human server member. Accept within 60 seconds. Two permanent changes per side across the match. No bots, returns or opponents. A pending delivery settles first. The incoming player inherits the slot’s role, protection, allowances and dismissal status. Personal stats stay separate.
+
+**T20 quotas** · BAT 1, WK 0, ALR 2, BOWL 4. No consecutive overs in team games. Smaller teams may need larger front-line quotas. See the captain menu for balls remaining.`
+    },
+    afk: {
+        label:"AFK and recovery",emoji:"⏳",
+        text:`**-break** · captain calls one 60-second reconnect pause per side.
+**-ready** · rejoin bowling and fielding duty.
+
+A missed delivery is replayed. Three consecutive batting misses move you to last. Another three after returning mean retired out. Three bowling misses trigger replacement. Completed balls count towards the original bowler’s quota.
+
+When no bowler is available the bot checks for returns. Six misses keep BAT at one over. Twelve unlock two total if front-line bowlers are still absent. Each unanswered availability check counts once. Respond or substitute before the final forfeit deadline.
+
+**Ranked AFK** · one incident per match. In a rolling day the first is a warning, then 10 minutes, 30 minutes, 2 hours and 6 hours for five or more.`
     },
     modes: {
         label: "Modes and cups", emoji: "🏆",
@@ -65,7 +122,7 @@ BOWL players can bat with 0 to 4 only. You get 30 seconds to pick.`
         text: `\`-live\`  bring the match card down, or resume a paused match
 \`-sb\`  scoreboards for each innings, and every player's stats
 \`-auto\`  let a bot play for you, and again to take over
-\`-auto @player\`  the host can do it for someone who left
+\`-auto @player\`  host control in practice only
 
 Pick when the number buttons light up.
 
@@ -77,11 +134,11 @@ Choose early with **Captain** or use the dropdowns during play.
 \`-ff\`  forfeit
 
 **If you miss a ball**
-Batters move to last in the order after 3 misses, and are out after 6. Bowlers are replaced after 3.`
+Batters move to last in the order after 3 misses, and are out after another 3. Bowlers are replaced after 3. See AFK and recovery.`
     },
     records: {
         label: "Stats and history", emoji: "📊",
-        text: `\`-stats\` \`-stats @player\`  career figures
+        text: `\`-stats\` \`-stats @player\`  switch between all matches, ranked and practice
 \`-lb\`  leaderboards, for example \`-lb wickets\`
 \`-history\`  recent matches and their scorecards
 \`-rematch\`  same teams again
@@ -96,7 +153,7 @@ Leaderboards only count matches with a real player on both sides. If you use aut
 };
 
 function helpCard(page = "start") {
-    const p = PAGES[page] || PAGES.start;
+    const p = Object.hasOwn(PAGES,page) ? PAGES[page] : PAGES.start;
     return {
         embeds: [views.embed(`${p.emoji} ${p.label}`, p.text).setAuthor({ name: "MID WICKET  •  HELP" })],
         components: [views.row(new StringSelectMenuBuilder().setCustomId("hp").setPlaceholder("Choose a topic")
@@ -105,7 +162,7 @@ function helpCard(page = "start") {
 }
 
 const handlers = {
-    help: async ({ message }) => send(message, helpCard()),
+    help: async ({ message,args }) => send(message, helpCard(args?.[0]?.toLowerCase())),
     ping: async ({ message }) => send(message, `🏓 Pong! ${Math.max(0, Math.round(message.client.ws.ping))}ms`)
 };
 module.exports = { handlers, helpCard };

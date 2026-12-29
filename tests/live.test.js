@@ -32,6 +32,34 @@ async function ready() {
     const l=w.lobby();
     return {w,l};
 }
+test("uneven teams cannot toss or start, including after a completed toss",async()=>{
+    const {w,l}=await ready();
+    assert.equal(store.switchSide(l,"10"),false);
+    await w.say("90","-j");
+    assert.equal(store.readiness(l).teams,false);
+    assert.match(engine.createMatch(l,"A").error,/equal/);
+    await w.say("10","-toss");
+    assert.ok(!l.toss);
+    assert.match(w.channel.text(),/Teams must be equal/);
+    await w.say("10","-fill");
+    assert.deepEqual([l.teamA.length,l.teamB.length],[5,5]);
+    l.toss={winner:"A",decision:"BAT",stage:"DONE"};
+    await w.say("90","-leave");
+    assert.equal(store.readiness(l).all,false);
+    await w.press("10","lb:start");
+    assert.ok(!l.started);
+    await w.say("90","-j");
+    assert.equal(store.readiness(l).all,true);
+    await w.say("10","-start");
+    assert.ok(l.started);
+});
+test("only equal classic sides of four to eleven can play",()=>{
+    for(let a=1;a<=11;a++) for(let b=1;b<=11;b++){
+        const l={teamA:Array(a),teamB:Array(b),overs:2,toss:{decision:"BAT"}};
+        assert.equal(store.readiness(l).all,a===b && a>=4);
+        assert.equal(store.readiness({...l,mode:"duel"}).all,a===1 && b===1);
+    }
+});
 async function start() {
     const {w,l}=await ready();
     l.toss={winner:"A",decision:"BAT",stage:"DONE"};
@@ -102,7 +130,7 @@ test("a sixth-ball wicket leaves both cards in chat and opens a clean over",asyn
     const bowler=l.teamB.find(p=>p.id===inn.bowler);
     for (const bat of [2,4,0,6,2]) engine.applyBall(l,l.match,{bat,bowl:5});
     const batter=l.teamA.find(p=>p.id===inn.striker);
-    batter.role="alr";
+    batter.role="bowl";
     await w.pick(batter.id,2);
     await w.pick(bowler.id,2);
     await until(()=>l.match.choice && snapshot(w,l)?.files?.[0]?.name==="live.png");
@@ -327,7 +355,7 @@ test("every kind of wicket has its own attached image, and no message links to T
     await w.pick(inn.striker,4); await w.pick(inn.bowler,4);
     await until(()=>l.match.ball?.phase==="CATCH");
     const before=normal(views.matchCard(l));
-    assert.match(before.embeds[0].description,/Catch! Pick 1, 2 or 3/);
+    assert.match(before.embeds[0].description,/Catch! Pick 1 to 3/);
     await w.pick(inn.striker,2); await w.pick(l.match.ball.fielderId,2);
     await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="wicket.png"));
     assert.doesNotMatch(w.channel.text(),/tenor/i);
@@ -370,6 +398,27 @@ test("renderer unavailable uses a bundled wicket, text-only mode skips it",async
         if(old===undefined) delete process.env.CRICKET_TEXT_ONLY;
         else process.env.CRICKET_TEXT_ONLY=old;
     }
+});
+
+test("profile renders the selected Discord avatar and survives broken images",async t=>{
+    const {createCanvas,loadImage}=require("@napi-rs/canvas");
+    const cv=createCanvas(128,128), g=cv.getContext("2d");
+    g.fillStyle="#ff00ff";
+    g.fillRect(0,0,128,128);
+    const user={id:"200",name:"Alexander Maxwell Williamson",avatar:"https://cdn.discordapp.com/avatars/200/example.png"};
+    const c={matches:1,wins:1,losses:0,ties:0,form:[{outcome:"W"}],ranked:1,badges:[],
+        innings:1,balls:3,runs:12,outs:0,fifties:0,hundreds:0,ballsBowled:0,wickets:0,
+        fives:0,maidens:0,catches:0,drops:0,streak:1,potm:0};
+    const fetchMock=t.mock.method(globalThis,"fetch",async()=>new Response(cv.toBuffer("image/png")));
+    const card=await views.statsCard(user,c);
+    assert.equal(fetchMock.mock.calls[0].arguments[0],user.avatar);
+    const profile=await loadImage(card.files[0].attachment);
+    g.clearRect(0,0,128,128);
+    g.drawImage(profile,0,0);
+    assert.deepEqual([...g.getImageData(74,77,1,1).data],[255,0,255,255]);
+    fetchMock.mock.mockImplementation(async()=>new Response("broken"));
+    const fallback=await views.statsCard(user,c);
+    assert.ok(fallback.files[0].attachment.equals(await render.profileImage(user,c)));
 });
 
 test("award graphic handles avatars, mixed contributions and fielding alone",async()=>{

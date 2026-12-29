@@ -9,7 +9,7 @@ function userFrom(source) {
         name: source.member?.displayName || account.globalName || account.username,
         username: account.username,
         isAdmin: Boolean(source.guild?.ownerId === account.id || permissions?.has?.("Administrator")),
-        avatar: account.displayAvatarURL?.({ size: 128 }) || null
+        avatar: account.displayAvatarURL?.({ size: 128, extension: "png", forceStatic: true }) || null
     };
 }
 

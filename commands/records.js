@@ -12,22 +12,14 @@ const handlers = {
         if (!db.available()) return notice(message, OFF);
         const other = message.mentions.users.first();
         const who = other ? userFrom({ user: other, member: message.mentions.members?.get?.(other.id) }) : user;
-        const scope = args.find(a => ["practice","ranked"].includes(a)) || "all";
+        const scope = args.map(a=>a.toLowerCase()).find(a=>["practice","ranked"].includes(a)) || "all";
         const c = db.career(message.guild.id,who.id,scope);
-        const card = views.statsCard(who,c);
-        if (!c && scope !== "all") card.embeds[0].setDescription("No " + scope + " games for this player here yet.");
-        if (scope !== "all") card.embeds[0].setAuthor({name:"MID WICKET  •  " + scope.toUpperCase()});
-        if (c && attachments(message)) {
-            const graphics = require("../utils/graphics");
-            try {
-                const image = await graphics.draw("profileImage",[who,c,scope]);
-                if (image) {
-                    card.files = [{attachment:image,name:"profile.png"}];
-                    card.embeds[0].setImage("attachment://profile.png");
-                }
-            } catch (e) { console.error("Profile image unavailable",e); }
+        const card = await views.statsCard(who,c,scope,attachments(message));
+        try { return await send(message,card); }
+        catch(error) {
+            if (!card.files.length || (![50013,50035,40005].includes(error.code) && error.status!==413)) throw error;
+            return send(message,await views.statsCard(who,c,scope,false));
         }
-        return send(message,card);
     },
     async leaderboard({ message, args }) {
         if (!db.available()) return notice(message, OFF);

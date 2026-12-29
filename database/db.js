@@ -70,6 +70,9 @@ function open(file = path.join(__dirname, "cricketbot.db")) {
         db = new Database(file);
         db.exec("PRAGMA journal_mode = WAL;");
         migrate();
+        db.exec(`CREATE TABLE IF NOT EXISTS afk_events (
+          guild TEXT, player TEXT, game TEXT, at INTEGER,
+          PRIMARY KEY(guild,player,game))`);
         checkpoint = db.prepare(`INSERT INTO live_lobbies (channel_id,data,saved_at) VALUES (?,?,?)
             ON CONFLICT(channel_id) DO UPDATE SET data=excluded.data, saved_at=excluded.saved_at
             WHERE live_lobbies.data <> excluded.data`);
@@ -228,7 +231,19 @@ function readRows(table) {
 function loadLobbies() { return db ? readRows("live_lobbies") : []; }
 function close() { db?.close(); db = null; checkpoint = null; }
 
+function logAbsence(guild,player,game,now=Date.now()){
+    if(!db)return;
+    db.prepare("DELETE FROM afk_events WHERE at<=?").run(now-86400000);
+    db.prepare("INSERT OR IGNORE INTO afk_events VALUES(?,?,?,?)").run(guild,player,game,now);
+}
+function cooldown(guild,player,now=Date.now()){
+    if(!db)return 0;
+    const {n,last}=db.prepare("SELECT COUNT(*) n,MAX(at) last FROM afk_events WHERE guild=? AND player=? AND at>?").get(guild,player,now-86400000);
+    const until=last+[0,0,10,30,120,360][Math.min(5,n)]*60000;
+    return until>now?until:0;
+}
 module.exports = {
+    logAbsence,cooldown,
     LEADERBOARDS, open, close, backup, ratings, headToHead, commitGame, loadFinished, cup, available, recordMatch, setResult, career, leaderboard, history, getMatch,
     saveLobby, deleteLobby, loadLobbies
 };

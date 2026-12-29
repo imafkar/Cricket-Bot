@@ -30,4 +30,21 @@ function joinWithin(parts, separator, max) {
 }
 const relative = ms => `<t:${Math.floor(ms / 1000)}:R>`;
 
-module.exports = { overs, strikeRate, economy, plural, clip, safe, plain, cell, num, joinWithin, relative };
+function careerFigures(c) {
+    return [
+        { title:"Batting", metric:"Runs", value:c.runs, rows:[
+            ["Innings",c.innings], ["Average",c.outs ? (c.runs/c.outs).toFixed(1) : "–"],
+            ["Strike rate",c.balls ? strikeRate(c.runs,c.balls) : "–"],
+            ["Highest score",c.best ? c.best.runs+(c.best.out?"":"*") : "–"],
+            ["50s / 100s",c.fifties+" / "+c.hundreds]
+        ]},
+        { title:"Bowling", metric:"Wickets", value:c.wickets, rows:[
+            ["Overs",overs(c.ballsBowled)], ["Average",c.wickets ? (c.runsConceded/c.wickets).toFixed(2) : "–"],
+            ["Economy",c.ballsBowled ? (6*c.runsConceded/c.ballsBowled).toFixed(2) : "–"],
+            ["Best figures",c.bestBowling ? c.bestBowling.wickets+"-"+c.bestBowling.runs : "–"],
+            ["5W / Maidens",c.fives+" / "+c.maidens]
+        ]}
+    ];
+}
+
+module.exports = { careerFigures, overs, strikeRate, economy, plural, clip, safe, plain, cell, num, joinWithin, relative };

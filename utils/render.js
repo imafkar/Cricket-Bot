@@ -798,26 +798,76 @@ async function potmImage(summary, avatar = null) {
     return p.done();
 }
 
-function profileImage(user, c, scope) {
-    if (!canvas) return null;
-    const p = page(402);
-    p.label("MID WICKET   /   " + scope.toUpperCase() + "   /   PLAYER FORM",PAD,52,{size:24,color:INK.gold});
-    p.player(user.name,PAD,117,{font:"MW Score",size:62,min:38,max:500});
-    p.label("LATEST FIRST",W-PAD,52,{align:"right"});
-    c.form.forEach((game,i) => {
-        const x = W-PAD-232+i*48;
-        p.box(x,79,40,40,({W:INK.gold,L:"#FF958D",T:INK.soft})[game.outcome],20);
-        p.text(game.outcome,x+20,108,{align:"center",size:26,font:"MW Score",color:INK.bg});
+async function profileImage(user, c, scope = "all", avatar = null) {
+    if (!canvas || !c?.matches) return null;
+    const p=page(786,W,true), {g}=p;
+    const band=(x,y,w,h,...stops)=>p.box(x,y,w,h,arena.gradient(g,x,y,x+w,y,...stops),0);
+    band(0,0,W,149,"#142451","#0a1230","#1c4083");
+    for(let i=0;i<8;i++) {
+        const x=565+i*12;
+        arena.shape(g,"#ffffff0c",x,0,x+4,0,x-92,149,x-96,149);
+    }
+    band(0,0,W,6,INK.A,"#ffdb76",INK.B);
+    let portrait;
+    if (avatar) {
+        try { portrait=await canvas.loadImage(Buffer.from(avatar)); } catch { /* Use initials. */ }
+    }
+    g.save();
+    g.beginPath();
+    g.arc(74,77,53,0,2*Math.PI);
+    g.fillStyle="#214787";
+    g.fill();
+    g.lineWidth=6;
+    g.strokeStyle=INK.gold;
+    g.stroke();
+    g.clip();
+    if (portrait) g.drawImage(portrait,21,24,106,106);
+    else {
+        const initials=user.name.trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join("");
+        headline(p,initials.toUpperCase(),74,97,58,88,{...middle,color:INK.text});
+    }
+    g.restore();
+    p.label("MID WICKET   /   "+(scope==="all"?"ALL MATCHES":scope.toUpperCase()),150,50,{size:31,color:INK.gold});
+    p.player(user.name.toUpperCase(),148,122,{font:"MW Score",size:75,min:44,max:395});
+    p.label("FORM   /   LATEST FIRST",W-22,50,{...right,size:28});
+    const colors={W:"#61edbd",L:"#ff8ea0",T:"#ffda66"};
+    c.form.slice(0,5).forEach(({outcome},i)=>{
+        const x=W-22-(Math.min(5,c.form.length)-i)*59+6;
+        p.box(x,70,53,54,colors[outcome] || INK.soft,9);
+        headline(p,outcome,x+26,111,41,46,{...middle,color:INK.bg});
     });
-    const tiles = [["RUNS",c.runs],["WICKETS",c.wickets],["CATCHES",c.catches],["WIN RATE",Math.round(c.wins*100/c.matches)+"%"]];
-    tiles.forEach(([label,n],i) => {
-        const x = PAD + i*205;
-        p.box(x,151,193,133,INK.panel);
-        p.label(label,x+20,190,{size:32});
-        p.text(n,x+20,259,{font:"MW Score",size:72,min:42,max:154});
+    const metrics=[["MATCHES",c.matches],["WON",c.wins],["LOST",c.losses],["TIED",c.ties],["WIN RATE",Math.round(100*c.wins/c.matches)+"%"]];
+    metrics.forEach(([label,value],i)=>{
+        const x=88+i*176;
+        p.label(label,x,189,{...middle,size:30});
+        headline(p,value,x,251,62,164,{...middle,color:[INK.text,colors.W,colors.L,colors.T,INK.text][i]});
+        if(i) p.box(x-89,173,2,76,INK.line,0);
     });
-    p.label(c.matches + " PLAYED   /   " + c.streak + " WIN STREAK   /   " + c.potm + " MATCH AWARDS",PAD,326,{size:31,max:INNER,min:25,color:INK.gold});
-    p.text(c.badges.join("   •   ") || "Your first badge is within reach",PAD,367,{max:INNER,size:25,min:20});
+    let x=0;
+    for(const [n,ink] of [[c.wins,colors.W],[c.losses,colors.L],[c.ties,colors.T]]) {
+        const width=W*n/c.matches;
+        if(width) p.box(x,271,width,7,ink,0);
+        x+=width;
+    }
+    f.careerFigures(c).forEach(({title,metric,value,rows},i)=>{
+        const x=i*444, palette=i?blue:crimson;
+        band(x,289,436,114,palette.gradient[1],palette.gradient[0]);
+        p.label(title.toUpperCase(),x+18,333,{size:35,color:INK.text});
+        p.label(metric.toUpperCase(),x+18,382,{size:30,color:"#e6eeff"});
+        headline(p,value,x+418,375,84,222,right);
+        rows.forEach(([label,v],j)=>{
+            const y=403+j*53;
+            p.box(x,y,436,53,j%2?"#101b39":"#152348",0);
+            p.label(label,x+18,y+38,{size:34});
+            headline(p,v,x+418,y+39,38,170,right);
+        });
+    });
+    band(0,678,W,108,"#132952","#0f1a36","#132952");
+    [["CATCHES",c.catches],["DROPS",c.drops],["WIN STREAK",c.streak],["POTM AWARDS",c.potm]].forEach(([label,value],i)=>{
+        const x=110+i*220;
+        p.label(label,x,717,{...middle,size:30});
+        headline(p,value,x,770,52,196,{...middle,color:i===3?INK.gold:INK.text});
+    });
     return p.done();
 }
 

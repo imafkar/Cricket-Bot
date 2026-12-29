@@ -70,6 +70,11 @@ async function main() {
     });
     save("award-bowling",await award("Louis Hart","B",{ballsBowled:24,wickets:5,runsConceded:19}));
     save("award-allround",await award("Dev Patel","A",{runs:46,balls:21,out:true,ballsBowled:18,wickets:3,runsConceded:22,catches:2}));
-    save("profile",render.profileImage({name:"Arjun Rao"},{form:[..."WWWLT"].map(outcome=>({outcome})),runs:683,wickets:18,catches:9,wins:14,matches:22,streak:3,potm:5,badges:["Centurion","Strike bowler","Safe hands","On fire","Match star"]},"ranked"));
+    save("profile",await render.profileImage({name:"Arjun Rao"},{
+        form:[..."WWWLT"].map(outcome=>({outcome})),matches:22,wins:14,losses:7,ties:1,streak:3,potm:5,
+        innings:21,runs:683,balls:296,outs:16,best:{runs:107,out:false},fifties:4,hundreds:1,
+        wickets:18,ballsBowled:168,runsConceded:313,bestBowling:{wickets:5,runs:19},fives:1,maidens:0,
+        catches:9,drops:2
+    },"ranked"));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

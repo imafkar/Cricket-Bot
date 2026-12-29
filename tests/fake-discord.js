@@ -94,7 +94,7 @@ function world(id = `chan${++seq}`) {
         if (w.lobby()) flow.noteChatter(w.lobby());
         return handleCommand({
             author: account(uid), member: member(uid, name, admin), guild: { id: "guild", ownerId: "owner" }, channel,
-            mentions: { users: { first: () => (mention ? account(mention) : undefined) } }, client: { ws: { ping: 20 } }, react: async () => {}
+            mentions: { members: { has: id => text.includes("<@"+id+">") }, users: { get: id => text.includes("<@"+id+">") ? account(id) : undefined, first: () => (mention ? account(mention) : undefined) } }, client: { ws: { ping: 20 } }, react: async () => {}
         }, text.replace(/^-/, ""));
     };
     w.press = async (uid, customId, { values, message, admin } = {}) => {

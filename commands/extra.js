@@ -69,6 +69,7 @@ async function plan({ user,lobby,message,args,command }) {
 
 async function pass(lobby,player) {
     const side = sideOf(lobby,player.id);
+    delete lobby.vice?.[side];
     lobby["captain"+side] = player.id;
     lobby["captain"+side+"Set"] = true;
     if (!lobby.started) {

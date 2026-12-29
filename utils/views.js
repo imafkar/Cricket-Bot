@@ -5,9 +5,10 @@ const {
 const fs = require("node:fs");
 const path = require("node:path");
 const config = require("../config");
+const rules=require("../systems/rules");
 const engine = require("../systems/engine");
 const { ROLE_INFO } = require("../systems/roleManager");
-const { findPlayer, teamOf, teamName, teamCodes, captainOf, isAuto, other, allPlayers, catcherName } = require("../systems/players");
+const { participants,participantSide,findPlayer:activePlayer, teamOf, teamName, teamCodes, captainOf, isAuto, other, allPlayers, catcherName } = require("../systems/players");
 const { readiness } = require("../systems/lobbies");
 const { LEADERBOARDS } = require("../database/db");
 const f = require("./format");
@@ -29,6 +30,8 @@ const embed = (title, description, color = C.brand) => {
     if (description) e.setDescription(description);
     return e;
 };
+// Completed overs and awards can reference someone who has since left the XI.
+const findPlayer = (lobby,id) => activePlayer(lobby,id) || lobby.outgoing?.[id];
 const name = (lobby, id) => f.safe(findPlayer(lobby, id)?.name || "Unknown", 20);
 // CLI samples build cards inline. The running bot waits for off-thread images.
 function withImage(image, build) {
@@ -52,11 +55,13 @@ function lobbyCard(lobby, images = true) {
         }))
     }));
     const duel = lobby.mode === "duel";
+    const uneven = !duel && lobby.teamA.length !== lobby.teamB.length;
     const full = teams.every(t=>t.players.length===(duel?1:config.MAX_TEAM));
     const joinable = !full || allPlayers(lobby).some(p=>p.filler);
-    const status = lobby.started ? "IN PLAY" : ready.all ? "READY" : lobby.toss ? "TOSS" : joinable && !lobby.quick ? "OPEN" : "FULL";
+    const status = lobby.started ? "IN PLAY" : ready.all ? "READY" : ready.teams && lobby.toss ? "TOSS" : joinable && !lobby.quick ? "OPEN" : "FULL";
     const toss = ready.toss ? codes[lobby.toss.winner]+" CHOSE TO "+lobby.toss.decision : lobby.toss ? "IN PROGRESS" : "PENDING";
     const next = lobby.started ? "Match in progress" : lobby.toss && !ready.toss ? "Waiting for the toss decision"
+        : uneven && Math.max(lobby.teamA.length,lobby.teamB.length) >= config.MIN_TEAM ? "Balance the teams to continue"
         : !ready.teams ? duel ? "Join to challenge the host" : "Join a side or fill with bots"
         : !ready.overs ? "Host, choose the overs"
         : !ready.toss ? "Host or captain, toss the coin"
@@ -64,7 +69,7 @@ function lobbyCard(lobby, images = true) {
     const mode = lobby.mode || "classic";
     return withImage(images && draw("lobbyImage",[{mode,teams,overs:lobby.overs,toss,status}],lobby), image => {
         const description = "Hosted by <@"+lobby.hostId+">"+(lobby.started?"":"  ·  Closes "+f.relative(lobby.expiresAt))
-            + (!ready.teams && !duel && !lobby.started ? "\nMinimum "+config.MIN_TEAM+" players per side. You can replace a filler bot by joining." : "");
+            + (!ready.teams && !duel && !lobby.started ? "\nBoth sides need equal teams of "+config.MIN_TEAM+"–"+config.MAX_TEAM+" players. Join or use **Fill with bots**." : "");
         const e=embed(next,description,lobby.started ? C.muted : C.brand);
         const payload={content:"",embeds:[e],components:[],attachments:[],files:[]};
         if(image) {
@@ -245,11 +250,14 @@ function turn(lobby) {
 
     if (match.status === "PAUSED") return {
         content: "", components: [row(button("mt:resume", "Resume match", ButtonStyle.Success, { emoji: "▶️" }), score)],
-        status: say("⏸️ Match paused", match.pauseReason || null, match.result ? null : `-# Closes after ${config.PAUSED_TIMEOUT_MS / 60000} minutes`)
+        status: say("⏸️ Match paused", match.pauseReason || null, match.result || match.reconnectUntil ? null : `-# Closes after ${config.PAUSED_TIMEOUT_MS / 60000} minutes`)
     };
+    if(match.backup)return {content:people(inn.bowlers.filter(id=>P(id))),status:say("Bowling backup",note),
+        components:[row(button("mt:ready","I'm available",ButtonStyle.Success),score)]};
     if (match.choice) return choiceTurn(lobby, score, note);
 
     const tools = inn.solo ? [score] : [button("mt:captain", "Captain", ButtonStyle.Secondary, { emoji: "👑" }), score];
+    tools.push(button("mt:picks",ball?.phase==="CATCH"?"Catch info":"My options"));
     // The number buttons keep their place between balls, so nothing jumps around under your thumb.
     const pad = (key, disabled) => {
         const n = i => button(`pk:${key}:${i}`, String(i), ButtonStyle.Primary, { disabled });
@@ -264,17 +272,17 @@ function turn(lobby) {
     const waiting = ball.deadline && !ball.locked;
     if (ball.phase === "CATCH") return {
         content: people([inn.striker, ball.fielderId]),
-        status: say(waiting ? "🧤 Catch! Pick 1, 2 or 3" : "🧤 Catch!",
+        status: say(waiting ? "🧤 Catch! Pick 1 to "+(ball.options||3)+" · Catch info for history" : "🧤 Catch!",
             `${state(inn.striker, ball.cBat !== null)}  ${state(ball.fielderId, ball.cField !== null)}`,
             `-# Same number = out${waiting ? `  ·  closes ${f.relative(ball.deadline)}` : ""}`),
-        components: [...(waiting ? [row(...[1, 2, 3].map(n => button(`pk:${ball.id}C:${n}`, String(n), ButtonStyle.Success)))] : []), row(...tools)]
+        components: [...(waiting ? [row(...[1, 2, 3].slice(0,ball.options||3).map(n => button(`pk:${ball.id}C:${n}`, String(n), ButtonStyle.Success)))] : []), row(...tools)]
     };
     if (!waiting) return { content: people([inn.striker, inn.bowler]), status: say("Ball in play", note), components: [row(...tools)] };
-    const limited = P(inn.striker).role === "bowl" && !isAuto(P(inn.striker));
+    const hat=inn.stats[inn.bowler].streak===2;
     return {
         content: people([inn.striker, inn.bowler]),
-        status: say("Pick a number", `${state(inn.striker, ball.bat !== null)}  ${state(inn.bowler, ball.bowl !== null)}`,
-            `-# ${limited ? `${name(lobby, inn.striker)} can bat 0 to 4  ·  ` : ""}Closes ${f.relative(ball.deadline)}`, note),
+        status: say(hat?"HAT-TRICK BALL · 0 vs 0 is out":"Pick a number", `${state(inn.striker, ball.bat !== null)}  ${state(inn.bowler, ball.bowl !== null)}`,
+            `-# ${hat?"Bowling 0 unlocked":"Bowl 1–6"} · Closes ${f.relative(ball.deadline)}`, note),
         components: pad(`${ball.id}B`, false)
     };
 }
@@ -295,7 +303,7 @@ function choiceTurn(lobby, score, note) {
         const describe = id => {
             const st = inn.stats[id];
             if (t.kind !== "bowler") return `${role(id)}${st.balls ? ` · ${st.runs} (${st.balls})` : ""}`;
-            return `${role(id)}${st.ballsBowled ? ` · ${st.wickets}-${st.runsConceded} (${f.overs(st.ballsBowled)})` : " · yet to bowl"}`;
+            return `${role(id)} · ${rules.remaining(inn,id)} balls left${st.ballsBowled ? ` · ${st.wickets}-${st.runsConceded} (${f.overs(st.ballsBowled)})` : " · yet to bowl"}`;
         };
         const menu = new StringSelectMenuBuilder().setCustomId(`ch:${choice.id}:${t.kind}`)
             .setPlaceholder(CHOICES[t.kind].placeholder)
@@ -342,7 +350,7 @@ function wicketCard(lobby, inn, wicket) {
     const how = [
         fielder && `Caught by ${catcherName(fielder)}`,
         bowler && `Bowled by ${bowler.name}`
-    ].filter(Boolean).join(" · ") || "Timed out";
+    ].filter(Boolean).join(" · ") || (wicket.how==="Retired out"?"Retired out (AFK)":"Timed out");
     const facts = batterBanner(lobby,inn,wicket.batterId,how);
     facts.creditBot = (fielder || bowler)?.isBot;
     if (fielder && bowler) facts.catchCredit = { fielder: fielder.name, keeper: fielder.role === "wk", bowler: bowler.name, fielderBot: fielder.isBot, bowlerBot: bowler.isBot };
@@ -469,7 +477,7 @@ async function resultCard(lobby, summary, { matchId, avatar = null, images = tru
 function summarise(lobby) {
     const match = lobby.match;
     const players = {};
-    for (const p of allPlayers(lobby)) players[p.id] = { name: p.name, isBot: p.isBot, role: p.role, side: teamOf(lobby, "A").includes(p) ? "A" : "B" };
+    for (const p of participants(lobby)) players[p.id] = { name: p.name, isBot: p.isBot, role: p.role, side:participantSide(lobby,p.id) };
     return {
         teams: { A: lobby.teamAName, B: lobby.teamBName }, codes: teamCodes(lobby), players, overs: match.maxOvers, superOver: match.superOver || lobby.mode === "sprint", mode: lobby.mode, uid: lobby.id,
         live: !match.result, result: match.result?.text || null, winner: match.result?.winner || null,
@@ -564,7 +572,7 @@ function textScorecard(summary, index) {
         if (st.ballsBowled) bowling.push(`${f.cell(who(id), 12)}${f.num(f.overs(st.ballsBowled), 5)}${f.num(st.runsConceded, 4)}${f.num(st.wickets, 3)}${f.num((st.runsConceded*6/st.ballsBowled).toFixed(2),6)}`);
     }
     const fielding = Object.keys(summary.players)
-        .filter(id => inn.stats[id].catches || inn.stats[id].drops)
+        .filter(id => inn.stats[id]?.catches || inn.stats[id]?.drops)
         .map(id => `${f.safe(who(id), 16)} ${[inn.stats[id].catches && `${inn.stats[id].catches} caught`, inn.stats[id].drops && `${inn.stats[id].drops} dropped`].filter(Boolean).join(", ")}`);
     const fow = inn.fow.map(w => `**${w.score}/${w.wicket}** ${f.safe(who(w.batterId), 14)} (${w.over})`);
 
@@ -602,9 +610,9 @@ function captainPanel(lobby, userId) {
         add("bat", engine.availableBatters(inn), inn.nextBatter, id => `${role(id)}${inn.batted.includes(id) ? " · retired" : ""}`, "Next batter");
     }
     if (captainOf(lobby, inn.bowling) === userId) {
-        add("bowl", inn.bowlers.filter(id => id !== inn.bowler), inn.nextBowler, id => {
+        add("bowl", engine.availableBowlers(inn), inn.nextBowler, id => {
             const st = inn.stats[id];
-            return `${role(id)} · ${st.wickets}-${st.runsConceded} (${f.overs(st.ballsBowled)})`;
+            return `${role(id)} · ${rules.remaining(inn,id)} balls left · ${st.wickets}-${st.runsConceded} (${f.overs(st.ballsBowled)})`;
         }, "Next bowler");
     }
     return { embeds: [embed("👑 Captain's call", lines.join("\n"))], components };
@@ -614,32 +622,48 @@ function captainPanel(lobby, userId) {
 // STATS
 // ------------------------------------
 
-function statsCard(user, c) {
-    if (!c) return { embeds: [embed(null, `**${f.safe(user.name)}** hasn't finished a match here yet. Try \`-quick\` for a fast game against bots.`)] };
-    const avg = c.outs ? (c.runs / c.outs).toFixed(1) : c.runs ? `${c.runs}*` : "-";
-    const form = c.form.map(m => ({ W: "🟢", L: "🔴", T: "⚪" }[m.outcome])).join(" ");
-    const e = embed(f.safe(user.name), [
-        `**${c.matches}** played  ·  **${c.wins}** won  ·  **${c.losses}** lost  ·  **${c.ties}** tied`,
-        `Win rate **${Math.round(c.wins * 100 / c.matches)}%**  ·  Player of the match **${c.potm}**`,
-        `Form (latest first)  ${form}`
-    ].join("\n"))
-        .setAuthor({ name: "MID WICKET  •  PLAYER STATS" })
-        .addFields(
-            {
-                name: "🏏 Batting", inline: true,
-                value: `Runs **${c.runs}**\nAverage **${avg}**\nStrike rate **${f.strikeRate(c.runs, c.balls)}**\nBest **${c.best ? `${c.best.runs}${c.best.out ? "" : "*"}` : "-"}**\n50s / 100s **${c.fifties} / ${c.hundreds}**`
-            },
-            {
-                name: "🎯 Bowling", inline: true,
-                value: `Wickets **${c.wickets}**\nEconomy **${f.economy(c.runsConceded, c.ballsBowled)}**\nOvers **${f.overs(c.ballsBowled)}**\nBest **${c.bestBowling ? `${c.bestBowling.wickets}-${c.bestBowling.runs}` : "-"}**\n5-wicket hauls **${c.fives}**\nMaidens **${c.maidens}**`
-            },
-            { name: "🧤 Fielding", value: `Catches **${c.catches}**  ·  Dropped **${c.drops}**` }
-        )
-        .setFooter({ text: `${c.ranked} of ${c.matches} matches count for leaderboards` });
-    e.addFields({name:"Form & achievements", value:"Win streak **" + c.streak + "**  ·  Bowling average **" +
-        (c.wickets ? (c.runsConceded / c.wickets).toFixed(2) : "—") + "**\n" + (c.badges.join(" · ") || "Earn a match award to unlock your first badge.")});
-    if (user.avatar) e.setThumbnail(user.avatar);
-    return { embeds: [e] };
+async function profileAvatar(url) {
+    if (!url) return null;
+    try {
+        if (new URL(url).origin !== "https://cdn.discordapp.com") return null;
+        const response=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(1000)});
+        return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+    } catch { return null; }
+}
+
+async function statsCard(user,c,scope="all",images=true) {
+    const labels={all:"All matches",ranked:"Ranked",practice:"Practice"};
+    const components=[row(...Object.entries(labels).map(([id,label])=>
+        button("profile:"+user.id+":"+id,label,scope===id?ButtonStyle.Primary:ButtonStyle.Secondary,{disabled:scope===id})))];
+    const e=embed(null,null,C.brand).setAuthor({name:user.name,...(user.avatar?{iconURL:user.avatar}:{})});
+    const payload={embeds:[e],components,attachments:[],files:[]};
+    if(!c) {
+        e.setTitle(labels[scope]+" · No games yet");
+        e.setDescription(scope==="ranked" ? "Finish a match with a human on both sides to earn ranked stats."
+            : "Play a match with `-quick` to start a practice record.");
+        return payload;
+    }
+    const record="Played "+c.matches+" · Won "+c.wins+" · Lost "+c.losses+" · Tied "+c.ties+" · Win rate "+Math.round(100*c.wins/c.matches)+"%";
+    const form=c.form.map(m=>m.outcome).join("  ");
+    const sections=f.careerFigures(c).map(s=>({
+        name:s.title+" · "+s.value+" "+s.metric.toLowerCase(), inline:true,
+        value:s.rows.map(([label,value])=>label+" **"+String(value).replace("*"," not out")+"**").join("\n")
+    }));
+    const fielding="Catches "+c.catches+" · Drops "+c.drops+" · Win streak "+c.streak+" · Player of the Match "+c.potm;
+    const footer=[scope==="all" && c.ranked+" of "+c.matches+" ranked", c.badges.join("  ·  ")].filter(Boolean);
+    if(footer.length) e.setFooter({text:footer.join("\n")});
+    const text=[labels[scope],record,"Form (latest first)  "+form,...sections.map(s=>s.name+"\n"+s.value.replaceAll("*","")),fielding].join("\n");
+    const portrait=images ? await profileAvatar(user.avatar) : null;
+    return withImage(images && draw("profileImage",[user,c,scope,portrait]), image=>{
+        if(image) {
+            e.setImage("attachment://profile.png");
+            payload.files=[png(image,"profile.png",text)];
+        } else {
+            e.setTitle(labels[scope]).setDescription(record+"\nForm (latest first)  "+form)
+                .addFields(...sections,{name:"Fielding & awards",value:fielding});
+        }
+        return payload;
+    });
 }
 
 function leaderboardCard(metric, rows) {

@@ -57,6 +57,7 @@ async function begin(lobby) {
     clearTimeout(expiry.get(lobby));
     clearTimeout(tossTimers.get(lobby));
     const starting = flow.startMatch(lobby); // sets lobby.started straight away, so a double tap can't start twice
+    if (!lobby.started) armExpiry(lobby); // A cooldown can block a ranked start.
     refresh(lobby);
     return starting;
 }

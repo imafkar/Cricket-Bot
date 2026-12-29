@@ -9,6 +9,7 @@ const help = require("./help").handlers;
 // [names, handler, needs an open lobby?]
 const extra = require("./extra");
 const TABLE = [
+    [["vc","acting","sub","ready","break"],require("./team").command,true],
     [["duel","sprint","chase"],extra.mode], [["cup"],require("../systems/cup").command],
     [["pass","order","rotation"],extra.plan,true], [["season","h2h","analysis","records"],extra.records],
     [["help", "h"], help.help], [["ping"], help.ping],

@@ -4,7 +4,7 @@ const store = require("./lobbies");
 const setup = require("./setup");
 const flow = require("./flow");
 const { clip } = require("../utils/format");
-const { findPlayer, canManage, captainOf, sideOf } = require("./players");
+const { teamSizeError, findPlayer, canManage, captainOf, sideOf } = require("./players");
 
 const needHost = "Only the host or an admin can do that.";
 const running = "The match has already started.";
@@ -57,7 +57,7 @@ function join(lobby, user) {
 }
 
 async function leave(lobby, user) {
-    if (lobby.started) return { error: "You can't leave mid-match. Use `-auto` and a bot will play for you." };
+    if (lobby.started) return { error: "Ask your captain for a human replacement with `-sub`, or use `-auto` to give up ranked stats." };
     if (!findPlayer(lobby, user.id)) return { error: "You're not in this lobby." };
     if (lobby.mode === "duel") {
         if (lobby.hostId === user.id) { await setup.close(lobby); return { ok:true, closed:true }; }
@@ -110,10 +110,9 @@ async function toss(lobby, user) {
     if (!canManage(lobby, user) && !(side && captainOf(lobby,side) === user.id))
         return { error: "Only a captain, host or admin can start the toss." };
     if (lobby.started) return { error: running };
-    if (lobby.toss) return { error: lobby.toss.decision ? "The toss is done. Press **Start match**." : "The toss is already happening." };
     const ready = store.readiness(lobby);
-    if (!ready.teams && lobby.mode === "duel") return {error:"Wait for another player to join the duel."};
-    if (!ready.teams) return { error: `You need at least ${config.MIN_TEAM} players on each side. Try **Fill with bots**.` };
+    if (!ready.teams) return { error: teamSizeError(lobby) };
+    if (lobby.toss) return { error: lobby.toss.decision ? "The toss is done. Press **Start match**." : "The toss is already happening." };
     if (!ready.overs) return { error: "Choose the number of overs first." };
     await setup.startToss(lobby);
     return { ok: true };
@@ -132,8 +131,7 @@ async function start(lobby, user) {
     if (!canManage(lobby, user)) return { error: needHost };
     if (lobby.started) return { error: running };
     const ready = store.readiness(lobby);
-    if (!ready.teams && lobby.mode === "duel") return {error:"Wait for another player to join the duel."};
-    if (!ready.teams) return { error: `You need at least ${config.MIN_TEAM} players on each side.` };
+    if (!ready.teams) return { error: teamSizeError(lobby) };
     if (!ready.overs) return { error: "Choose the number of overs first." };
     if (!ready.toss) return { error: "Do the toss first." };
     if (store.full()) return { error: grounds };
@@ -197,10 +195,10 @@ function nominate(lobby, user, kind, id) {
     if (sideOf(lobby, id) !== side) return { error: "Choose a player from your own team." };
     if (kind === "bat") {
         if (inn.dismissed.includes(id)) return { error: "That player is already out." };
-        if (!engine.availableBatters(inn).includes(id)) return { error: "That player is already batting." };
+        if (!engine.availableBatters(inn).includes(id)) return { error: inn.deferred?.[id] ? "That player must wait until the end of the order." : "That player is already batting." };
         inn.nextBatter = id;
     } else {
-        if (!inn.bowlers.includes(id)) return { error: "Only BOWL and ALR players can bowl." };
+        if (!engine.availableBowlers(inn).includes(id)) return { error: "Choose an available bowler with quota remaining who did not bowl this over." };
         if (id === inn.bowler) return { error: "They're bowling this over, so they can't bowl the next one." };
         inn.nextBowler = id;
     }

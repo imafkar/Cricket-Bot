@@ -1,0 +1,395 @@
+{
+  "seed": 902714,
+  "results": [
+    {
+      "overs": 20,
+      "plan": "warning",
+      "mode": "equal",
+      "games": 5000,
+      "wins": 2474,
+      "ties": 15,
+      "pointsPct": 49.63,
+      "idlePerXI": 0.0032,
+      "first": {
+        "score": 280.6128,
+        "w": 9.679,
+        "balls": 95.6936,
+        "challenges": 9.5948,
+        "drops": 5.834,
+        "allOut": 0.8584,
+        "lastOver": 0.2146
+      },
+      "roles": {
+        "BAT": {
+          "bat": 11.6573,
+          "bowl": 5.1444,
+          "field": 0.4713,
+          "catchBat": 1.4736,
+          "runs": 34.0832,
+          "wkts": 0.5302,
+          "zeros": 2.2083,
+          "idle": 0.0007,
+          "turns": 18.7466
+        },
+        "WK": {
+          "bat": 11.5619,
+          "bowl": 0,
+          "field": 4.6742,
+          "catchBat": 1.4822,
+          "runs": 33.6888,
+          "wkts": 0,
+          "zeros": 2.2357,
+          "idle": 0,
+          "turns": 17.7183
+        },
+        "AR": {
+          "bat": 8.2787,
+          "bowl": 8.6189,
+          "field": 0.4729,
+          "catchBat": 1.001,
+          "runs": 25.5846,
+          "wkts": 0.8597,
+          "zeros": 1.0685,
+          "idle": 0.0001,
+          "turns": 18.3713
+        },
+        "BOWL": {
+          "bat": 3.5235,
+          "bowl": 12.7568,
+          "field": 0.4684,
+          "catchBat": 0,
+          "runs": 10.2279,
+          "wkts": 1.2552,
+          "zeros": 0.404,
+          "idle": 0.0001,
+          "turns": 16.7487
+        }
+      }
+    },
+    {
+      "overs": 20,
+      "plan": "warning",
+      "mode": "reader",
+      "games": 5000,
+      "wins": 2923,
+      "ties": 14,
+      "pointsPct": 58.6,
+      "idlePerXI": 0.0034,
+      "first": {
+        "score": 290.5238,
+        "w": 9.61,
+        "balls": 97.4078,
+        "challenges": 9.4914,
+        "drops": 5.7846,
+        "allOut": 0.8342,
+        "lastOver": 0.24
+      },
+      "roles": {
+        "BAT": {
+          "bat": 11.9504,
+          "bowl": 5.2236,
+          "field": 0.4664,
+          "catchBat": 1.4712,
+          "runs": 35.4997,
+          "wkts": 0.5232,
+          "zeros": 2.241,
+          "idle": 0.0008,
+          "turns": 19.1116
+        },
+        "WK": {
+          "bat": 11.8759,
+          "bowl": 0,
+          "field": 4.6538,
+          "catchBat": 1.4683,
+          "runs": 35.2825,
+          "wkts": 0,
+          "zeros": 2.2411,
+          "idle": 0,
+          "turns": 17.998
+        },
+        "AR": {
+          "bat": 8.3265,
+          "bowl": 8.7816,
+          "field": 0.4692,
+          "catchBat": 0.9803,
+          "runs": 26.2379,
+          "wkts": 0.8486,
+          "zeros": 1.0586,
+          "idle": 0.0001,
+          "turns": 18.5576
+        },
+        "BOWL": {
+          "bat": 3.5179,
+          "bowl": 12.9862,
+          "field": 0.464,
+          "catchBat": 0,
+          "runs": 10.4158,
+          "wkts": 1.2481,
+          "zeros": 0.3997,
+          "idle": 0,
+          "turns": 16.968
+        }
+      }
+    },
+    {
+      "overs": 20,
+      "plan": "six",
+      "mode": "equal",
+      "games": 5000,
+      "wins": 2486,
+      "ties": 15,
+      "pointsPct": 49.87,
+      "idlePerXI": 0.0048,
+      "first": {
+        "score": 277.3358,
+        "w": 9.723,
+        "balls": 94.4162,
+        "challenges": 8.87,
+        "drops": 5.5508,
+        "allOut": 0.8726,
+        "lastOver": 0.1982
+      },
+      "roles": {
+        "BAT": {
+          "bat": 11.361,
+          "bowl": 5.0709,
+          "field": 0.4347,
+          "catchBat": 1.3361,
+          "runs": 33.1626,
+          "wkts": 0.5261,
+          "zeros": 2.1645,
+          "idle": 0.001,
+          "turns": 18.2027
+        },
+        "WK": {
+          "bat": 11.3597,
+          "bowl": 0,
+          "field": 4.3076,
+          "catchBat": 1.3345,
+          "runs": 33.1922,
+          "wkts": 0,
+          "zeros": 2.1733,
+          "idle": 0,
+          "turns": 17.0018
+        },
+        "AR": {
+          "bat": 8.2001,
+          "bowl": 8.4755,
+          "field": 0.4278,
+          "catchBat": 0.9798,
+          "runs": 25.3639,
+          "wkts": 0.855,
+          "zeros": 1.0429,
+          "idle": 0.0002,
+          "turns": 18.0831
+        },
+        "BOWL": {
+          "bat": 3.5643,
+          "bowl": 12.5566,
+          "field": 0.4341,
+          "catchBat": 0,
+          "runs": 10.3829,
+          "wkts": 1.2564,
+          "zeros": 0.4098,
+          "idle": 0.0001,
+          "turns": 16.555
+        }
+      }
+    },
+    {
+      "overs": 20,
+      "plan": "six",
+      "mode": "reader",
+      "games": 5000,
+      "wins": 2899,
+      "ties": 17,
+      "pointsPct": 58.15,
+      "idlePerXI": 0.0033,
+      "first": {
+        "score": 286.5998,
+        "w": 9.6546,
+        "balls": 96.0738,
+        "challenges": 8.8698,
+        "drops": 5.5214,
+        "allOut": 0.8506,
+        "lastOver": 0.2238
+      },
+      "roles": {
+        "BAT": {
+          "bat": 11.6253,
+          "bowl": 5.1443,
+          "field": 0.436,
+          "catchBat": 1.3566,
+          "runs": 34.4609,
+          "wkts": 0.5224,
+          "zeros": 2.1829,
+          "idle": 0.0008,
+          "turns": 18.5622
+        },
+        "WK": {
+          "bat": 11.475,
+          "bowl": 0,
+          "field": 4.3541,
+          "catchBat": 1.3507,
+          "runs": 33.9651,
+          "wkts": 0,
+          "zeros": 2.1685,
+          "idle": 0,
+          "turns": 17.1798
+        },
+        "AR": {
+          "bat": 8.3285,
+          "bowl": 8.623,
+          "field": 0.4304,
+          "catchBat": 0.9567,
+          "runs": 26.2931,
+          "wkts": 0.8416,
+          "zeros": 1.0458,
+          "idle": 0.0001,
+          "turns": 18.3387
+        },
+        "BOWL": {
+          "bat": 3.5648,
+          "bowl": 12.7674,
+          "field": 0.433,
+          "catchBat": 0,
+          "runs": 10.583,
+          "wkts": 1.257,
+          "zeros": 0.4011,
+          "idle": 0,
+          "turns": 16.7652
+        }
+      }
+    },
+    {
+      "overs": 20,
+      "plan": "hardRepeat",
+      "mode": "equal",
+      "games": 5000,
+      "wins": 2504,
+      "ties": 18,
+      "pointsPct": 50.26,
+      "idlePerXI": 0.0048,
+      "first": {
+        "score": 262.4056,
+        "w": 9.8286,
+        "balls": 89.78,
+        "challenges": 7.582,
+        "drops": 4.7298,
+        "allOut": 0.914,
+        "lastOver": 0.1338
+      },
+      "roles": {
+        "BAT": {
+          "bat": 10.5935,
+          "bowl": 4.8526,
+          "field": 0.3761,
+          "catchBat": 1.1406,
+          "runs": 30.6486,
+          "wkts": 0.5352,
+          "zeros": 2.0435,
+          "idle": 0.001,
+          "turns": 16.9628
+        },
+        "WK": {
+          "bat": 10.6638,
+          "bowl": 0,
+          "field": 3.6561,
+          "catchBat": 1.1443,
+          "runs": 30.8254,
+          "wkts": 0,
+          "zeros": 2.0821,
+          "idle": 0,
+          "turns": 15.4642
+        },
+        "AR": {
+          "bat": 7.7652,
+          "bowl": 8.0005,
+          "field": 0.3654,
+          "catchBat": 0.8349,
+          "runs": 23.8408,
+          "wkts": 0.8457,
+          "zeros": 1.0154,
+          "idle": 0.0003,
+          "turns": 16.966
+        },
+        "BOWL": {
+          "bat": 3.6141,
+          "bowl": 11.9033,
+          "field": 0.3713,
+          "catchBat": 0,
+          "runs": 10.5314,
+          "wkts": 1.2646,
+          "zeros": 0.419,
+          "idle": 0.0001,
+          "turns": 15.8887
+        }
+      }
+    },
+    {
+      "overs": 20,
+      "plan": "hardRepeat",
+      "mode": "reader",
+      "games": 5000,
+      "wins": 3005,
+      "ties": 17,
+      "pointsPct": 60.27,
+      "idlePerXI": 0.0038,
+      "first": {
+        "score": 275.0578,
+        "w": 9.7604,
+        "balls": 92.4758,
+        "challenges": 7.7788,
+        "drops": 4.8392,
+        "allOut": 0.8916,
+        "lastOver": 0.1676
+      },
+      "roles": {
+        "BAT": {
+          "bat": 10.963,
+          "bowl": 4.9693,
+          "field": 0.3835,
+          "catchBat": 1.1795,
+          "runs": 32.2878,
+          "wkts": 0.5304,
+          "zeros": 2.0789,
+          "idle": 0.0008,
+          "turns": 17.4953
+        },
+        "WK": {
+          "bat": 10.9874,
+          "bowl": 0,
+          "field": 3.7885,
+          "catchBat": 1.1884,
+          "runs": 32.4541,
+          "wkts": 0,
+          "zeros": 2.0905,
+          "idle": 0.0001,
+          "turns": 15.9643
+        },
+        "AR": {
+          "bat": 7.9515,
+          "bowl": 8.2393,
+          "field": 0.3726,
+          "catchBat": 0.8475,
+          "runs": 24.9609,
+          "wkts": 0.8385,
+          "zeros": 1.0131,
+          "idle": 0.0001,
+          "turns": 17.4109
+        },
+        "BOWL": {
+          "bat": 3.6254,
+          "bowl": 12.2219,
+          "field": 0.3835,
+          "catchBat": 0,
+          "runs": 10.7683,
+          "wkts": 1.2619,
+          "zeros": 0.4116,
+          "idle": 0,
+          "turns": 16.2308
+        }
+      }
+    }
+  ]
+}

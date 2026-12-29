@@ -1,0 +1,5 @@
+plan,chasePct,predictionPct,attackPct,cautiousPct,fieldPct,fullSideVsRandomBatPct,catchReplayFlipPct,catchConversionPct,firstRuns,firstBalls,allOutPct,allSixPct,batRuns,keeperRuns,arRuns,bowlerRuns,batTurns,keeperTurns,arTurns,bowlerTurns
+baseline,51.27,54.21,58.56,49.86,49.86,50.16,46.08,40.16,305.07,96.63,80.06,43.60,35.98,36.13,27.44,13.05,13.38,18.32,20.43,22.40
+bat,52.11,54.16,58.61,49.70,50.07,49.32,44.72,39.83,309.22,97.81,77.39,43.33,37.30,36.21,27.22,12.87,13.88,18.54,20.46,22.59
+catch,49.72,69.06,74.47,63.65,65.56,51.20,36.00,53.80,270.20,86.60,89.88,19.07,29.67,29.18,24.63,13.41,10.04,14.33,17.44,20.15
+both,49.25,70.10,75.86,64.35,66.08,50.92,36.47,53.95,271.40,87.00,89.19,18.92,30.12,29.23,24.48,13.26,10.18,14.47,17.44,20.18

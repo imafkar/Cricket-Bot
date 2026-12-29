@@ -1,0 +1,19 @@
+# Captain-led 11v11 T20 experiment
+
+Run from the project root using Node 22 and UTF-8 output.
+
+    node tests/captain-trial.js > samples/captain-200k.json
+    node tests/captain-report.js
+
+Each XI has four batters, one keeper, two all-rounders and four specialist bowlers. The keeper bats among the first five, then both all-rounders, then the tail. Order is shuffled inside groups. The same three scripted captaincy plans are rotated across matches, with both teams on the same plan each match. All-rounders take overs 3/8/13/18, 7/8/11/12 or 9/10/11/12. Specialist bowlers cover all other overs. The plans are checked for quotas and consecutive overs. Actual usage depends on when the innings ends. There is no mandatory early rotation, batter bowling, retirement or low-participation fielding preference. This tests a particular captaincy choice, not every possible captain decision.
+
+The offline scorer applies personal protection thresholds 30/45 for BAT and WK, 15/30 for AR, and two choices until 10 for BOWL, then direct dismissal. A correctly predicted positive consecutive personal repeat reduces protection one level. The keeper gets 50% of catch attempts, all others share the rest. The simulation assumes independent uniform catch guesses with dropped shots scoring half rounded up. It uses the Draft v6 zero and power caps, hat-trick double-zero rule and no extras, stumpings, forfeits or super overs. The normal bot routine supplies positive picks. Its generic catch flag approximates two and three choices alike when evaluating picks.
+
+Each test is split equally between an attacking style (ordinary defensive use) and a cautious style (more defense and one redraw on a repeated positive shot). The styles play against themselves. See tests/balance.md for defensive probabilities. There are 200,000 completed games including 20,000 paired replays. The initial seed is 571280431. Separate streams control innings and catch outcomes. The observed shares count ties as half.
+
+- Equal, 40,000 matches. Both teams study history. Each pair shares initial lineups, selection seeds and all rules, with fresh random catch success draws. After the first different outcome, the score and future choices can diverge. Flips count opposite winners among pairs with two decisive results. This sensitivity measure includes downstream effects. It cannot partition luck and skill. Team and role participation use these games only.
+- Bowling, 20,000 matches. One team uses previous batting selections for bowling. The other ignores those selections. Both use the same batting policy.
+- Both, 20,000 matches. One team uses opposing history in both disciplines. The other ignores opposing history in both. Both still understand the chase and their own recent selections. Reader bowlers use team shot history for the first three balls faced by an individual, then personal history.
+- BAT, WK, AR, BOWL, 30,000 matches each. Both teams use history. For the opponent only, one player in the specified role replaces normal positive shot and delivery selection with a uniform draw from 1 through the current legal batting maximum. Defensive zero and hat-trick attempts, repeat redraw policy, fielding odds and the rules stay unchanged. Role positions are shuffled. The reported share belongs to the fully coached team. The difference from 50% estimates the cost of replacing one player's positive-number strategy, not the intrinsic value of the whole role. Catch skill is identical by construction. Both skill tests and role tests alternate which side bats first.
+
+A decision counts a batting pick, a bowling pick or either participant's catch pick. These opportunities differ in value. At 30,000 independent games the approximate 95% sampling margin around a 50% share is 0.57 percentage points. Do not rank near-ties. The estimates are conditional on simulated strategies. No human play data was used.

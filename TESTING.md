@@ -1,5 +1,11 @@
 # Mid Wicket 3.4.0 verification
 
+## Match rules
+
+Run `node --test tests/rules.test.js` for role boundaries, repeat resets, drops, zero and power budgets, substitute consent, personal figures, cooldowns, reconnects and saved emergency bowling. Use `node --test tests/*.test.js` for the complete suite and `node tests/stress.js` for 10,000 seeded engine matches. Historical trial reports describe separate models.
+
+On a private test server, try a third repeated matched six, inspect Catch info as the fielder, invite a reserve during a ball, then restart during a reconnect break. Check that the incoming human has the remaining quota and both players keep their own figures.
+
 Node 24.24.0 on Linux x64 passed the full automated suite using the simulated Discord channel. A fresh ZIP extraction with npm ci --include=optional reproduced all seven sample PNGs byte for byte. The three targeted checks covered long names, all dismissal graphics and a failed renderer with a local thumbnail or explicit text mode. The stress run completed 10,000 games, 415,948 deliveries and 40,365 wickets.
 
 Live Discord delivery and mobile client behaviour still need verification on a server.
@@ -31,7 +37,7 @@ The 39 tests include 22 original scenarios, 13 additional game and database case
 - The simulated Discord suite includes 64 full automated team matches, rosters from 4 to 11 a side, matches up to 20 overs, role constraints, message limits, duplicate taps, closed DMs, timeouts, rematches, scorecard navigation and server separation.
 - Additional cases cover the last-ball wicket, a catch across two database reopenings, partially answered captain choices, repeated delivery failures, concurrent DMs, stale buttons, a tie-break with rank and profile checks, persistent cup semifinals and final, chase and sprint modes, lineup plans, a failed database transaction and Expert final-ball decisions.
 - Permission tests exercise thread-specific send permissions, missing attachment access, no embed permission and maximum-size player names.
-- Seed 20261229 drives 4,000 classic matches, 2,000 duels, 2,000 standalone Super Overs and 2,000 chases. The simulation uses four difficulties. It checks valid picks, batting and bowling sums, wickets, deliveries, run-chart totals, innings termination and the winner. The run produced 4,879 wins for A, 4,846 wins for B and 275 ties. This workload runs directly against the engine. It does not measure Discord API throughput.
+- Seed 20261229 drives 4,000 classic matches, 2,000 duels, 2,000 standalone Super Overs and 2,000 chases. The simulation uses four difficulties. It checks valid picks, batting and bowling sums, wickets, deliveries, run-chart totals, innings termination and the winner. The run produced 4,911 wins for A, 4,861 wins for B and 228 ties. This workload runs directly against the engine. It does not measure Discord API throughput.
 
 ## Reproduce locally
 

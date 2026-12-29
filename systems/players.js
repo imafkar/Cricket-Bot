@@ -1,3 +1,4 @@
+const config = require("../config");
 // Small lookups shared by every module.
 const allPlayers = lobby => [...lobby.teamA, ...lobby.teamB];
 const findPlayer = (lobby, id) => allPlayers(lobby).find(p => p.id === id) || null;
@@ -24,6 +25,15 @@ function teamCodes(lobby) {
     return { A, B: prefix + (B === prefix+"B" ? "2" : "B") };
 }
 
+function teamSizeError(lobby) {
+    const a = lobby.teamA.length, b = lobby.teamB.length;
+    if (lobby.mode === "duel") return a === 1 && b === 1 ? null : "A duel needs one player on each side.";
+    if (a !== b) return "Teams must be equal (currently " + a + " vs " + b + "). Wait for more players or use **Fill with bots**.";
+    if (a < config.MIN_TEAM || a > config.MAX_TEAM)
+        return "Each team needs " + config.MIN_TEAM + " to " + config.MAX_TEAM + " players.";
+    return null;
+}
+
 function sideOf(lobby, id) {
     if (lobby.teamA.some(p => p.id === id)) return "A";
     if (lobby.teamB.some(p => p.id === id)) return "B";
@@ -33,4 +43,6 @@ function sideOf(lobby, id) {
 /** user = { id, isAdmin } */
 const canManage = (lobby, user) => user.id === lobby.hostId || user.isAdmin;
 
-module.exports = { teamCode, teamCodes, allPlayers, findPlayer, teamOf, teamName, captainOf, other, isAuto, sideOf, canManage, catcherName };
+const participants=l=>[...allPlayers(l),...Object.values(l.outgoing||{})];
+const participantSide=(l,id)=>sideOf(l,id)||l.outgoing?.[id]?.side;
+module.exports = { participants,participantSide, teamSizeError, teamCode, teamCodes, allPlayers, findPlayer, teamOf, teamName, captainOf, other, isAuto, sideOf, canManage, catcherName };

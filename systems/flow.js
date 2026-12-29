@@ -2,13 +2,15 @@
 const config = require("../config");
 const db = require("../database/db");
 const engine = require("./engine");
+const rules=require("./rules");
+const subs=require("./substitutions");
 const bots = require("./bots");
 const store = require("./lobbies");
 const discord = require("./discord");
 const taps = require("./taps");
 const graphics = require("../utils/graphics");
 const views = require("../utils/views");
-const { findPlayer, allPlayers, isAuto, teamName, other, sideOf, captainOf } = require("./players");
+const { participants,participantSide,findPlayer, allPlayers, isAuto, teamName, other, sideOf, captainOf } = require("./players");
 const { safe, relative } = require("../utils/format");
 
 // Timers and queues live here, never on the lobby, so a lobby can be saved as plain JSON.
@@ -107,7 +109,7 @@ function retireCard(lobby) {
  */
 async function askCaptains(lobby, wanted, { ms, fresh = false }) {
     const match = lobby.match, inn = engine.cur(match);
-    const tasks = wanted.filter(t => t.kind === "bowler" ? !inn.rotation : !inn.plannedBat).map(({ kind, replaces = null }) => {
+    const tasks = wanted.filter(t => t.kind === "bowler" ? !inn.rotation || inn.replacing : !inn.plannedBat).map(({ kind, replaces = null }) => {
         const side = kind === "bowler" ? inn.bowling : inn.batting;
         const options = kind === "openers" ? inn.order
             : kind === "bowler" ? engine.bowlerOptions(inn)
@@ -142,7 +144,20 @@ async function closeChoice(lobby, choice, timedOut) {
     if (!live(lobby) || match.choice !== choice) return;
     clearTimers(lobby);
     match.choice = null;
-    if (timedOut) for (const t of choice.tasks) if (!t.done) engine.cur(match).missedChoices[t.side]++;
+    if (timedOut) for (const t of choice.tasks) if (!t.done) {
+        const inn=engine.cur(match),vc=lobby.vice?.[t.side];
+        inn.missedChoices[t.side]++;
+        (match.missedLeaders??={})[t.captain]=true;
+        if(vc && sideOf(lobby,vc)===t.side && vc!==t.captain && !inn.unavailable?.[vc]){
+            lobby["captain"+t.side]=vc;
+            delete lobby.vice[t.side];
+            t.captain=vc;
+            inn.missedChoices[t.side]=0;
+            match.choice=choice;
+            return displayChoice(lobby,choice,config.CHOICE_MS);
+        }
+    }
+    engine.cur(match).replacing=false;
     await betweenBalls(lobby);
 }
 
@@ -160,6 +175,7 @@ function choose(lobby, userId, kind, ids, choiceId = lobby.match?.choice?.id) {
             : engine.chooseIncoming(inn, task.replaces, ids[0]);
         if (!ok) return { error: kind === "openers" ? "Choose exactly two openers." : "That player isn't available." };
     }
+    if(match.missedLeaders)delete match.missedLeaders[userId];
     task.done = true;
     inn.missedChoices[task.side] = 0;
     if (choice.tasks.every(t => t.done)) guard(lobby, () => closeChoice(lobby, choice, false));
@@ -182,13 +198,15 @@ function autoPick(lobby, ball, slot) {
     const match = lobby.match, inn = engine.cur(match);
     const id = { bat: inn.striker, bowl: inn.bowler, cBat: inn.striker, cField: ball.fielderId }[slot];
     const opponent = slot === "bat" ? inn.bowler : inn.striker;
-    const history = match.histories?.[slot === "bat" ? "bowl" : "bat"]?.[opponent];
-    return bots.choose(slot, engine.rangeFor(findPlayer(lobby, id), slot), {
-        difficulty: lobby.difficulty, opponentPicks: history || [],
+    const history = slot==="cField"?inn.catchLog?.[inn.striker]:match.histories?.[slot === "bat" ? "bowl" : "bat"]?.[opponent];
+    return bots.choose(slot, engine.rangeFor(findPlayer(lobby, id), slot,inn,ball), {
+        hatTrick:inn.stats[inn.bowler].streak===2, difficulty: lobby.difficulty, opponentPicks: history || [],
+        ownPicks: match.histories?.[slot]?.[id] || [],
+        catchChance: engine.getsCatchChance(findPlayer(lobby, inn.striker),inn),
         need: match.target == null ? null : match.target - inn.score,
         left: match.maxOvers * 6 - inn.balls,
         wickets: (match.maxWickets ?? inn.order.length - 1) - inn.wickets,
-        batterMax: engine.rangeFor(findPlayer(lobby, inn.striker), "bat").max
+        batterMax: engine.rangeFor(findPlayer(lobby, inn.striker), "bat",inn,ball).max
     });
 }
 
@@ -282,7 +300,13 @@ async function tick(lobby, deadline, fresh = false) {
 
 async function nextBall(lobby, { fresh = false } = {}) {
     const match = lobby.match;
-    if (!live(lobby) || match.ball || match.choice) return;
+    if (!live(lobby) || match.ball || match.choice || match.backup) return;
+    for(const content of subs.commit(lobby))void discord.post(lobby,{content});
+    const inn=engine.cur(match);
+    if(inn.blocked || !rules.eligible(inn).includes(inn.bowler)){
+        if(!ensureBowler(lobby))return backup(lobby);
+    }
+    inn.replacing=false;
     match.nextAt = null;
     match.pending = null;
     match.ball = { id: ++match.ballSeq, phase: "BALL", bat: null, bowl: null, cBat: null, cField: null, fielderId: null, deadline: null, locked: false };
@@ -293,6 +317,14 @@ async function nextBall(lobby, { fresh = false } = {}) {
  * A player picked a number. Checks happen synchronously, so two picks that land together
  * can only ever finish the ball once.
  */
+function options(lobby,userId){
+    const m=lobby.match,b=m?.ball;
+    if(!live(lobby)||!b||b.locked)return null;
+    const slot=slotsOf(lobby,b).find(([,id])=>id===userId)?.[0];
+    if(!slot)return null;
+    const inn=engine.cur(m),player=findPlayer(lobby,userId);
+    return {slot,range:engine.rangeFor(player,slot,inn,b),text:rules.detail(player,slot,inn,b)};
+}
 function submit(lobby, userId, n) {
     const match = lobby.match, ball = match?.ball;
     if (match?.status === "PAUSED") return { error: "The match is paused. Press **Resume match** first." };
@@ -304,11 +336,16 @@ function submit(lobby, userId, n) {
     const [slot] = mine;
     if (ball[slot] !== null) return { error: `You've already locked in **${ball[slot]}** for this ball.` };
     if (ball.locked) return { error: "Too late, that ball has been bowled." };
-    const range = engine.rangeFor(findPlayer(lobby, userId), slot);
+    const inn=engine.cur(match);
+    const range = engine.rangeFor(findPlayer(lobby, userId), slot,inn,ball);
     if (!Number.isInteger(n) || n < range.min || n > range.max) {
-        return { error: slot === "bat" && range.max === 4 ? "BOWL players can bat with **0 to 4** only." : `Pick a number from **${range.min} to ${range.max}**.` };
+        return { error: `Pick a number from **${range.min} to ${range.max}**.` };
     }
     ball[slot] = n;
+    if(match.absent)delete match.absent[userId];
+    delete match.missedLeaders?.[userId];
+    if(slot==="bat")inn.afkBat[userId]=0;
+    if(slot==="bowl"){inn.afkBowl[userId]=0;inn.bowlMisses=0;}
     match.idle = 0;
     try { store.save(lobby); }
     catch (error) {
@@ -331,10 +368,11 @@ async function resolve(lobby, ball) {
     if (ball.phase === "CATCH") {
         return finishBall(lobby, ball, { fielderId: ball.fielderId, caught: ball.cBat === ball.cField });
     }
-    if (engine.outcomeOf(findPlayer(lobby, inn.striker), ball.bat, ball.bowl) !== "CATCH") return finishBall(lobby, ball, null);
+    if (engine.outcomeOf(findPlayer(lobby, inn.striker), ball.bat, ball.bowl,inn) !== "CATCH") return finishBall(lobby, ball, null);
 
     const fielder = engine.pickFielder(lobby, inn);
     if (!fielder) return finishBall(lobby, ball, { fielderId: null, caught: false });
+    ball.options=engine.protection(findPlayer(lobby,inn.striker),inn,ball.bat);
     ball.phase = "CATCH";
     ball.fielderId = fielder.id;
     ball.locked = false;
@@ -347,6 +385,10 @@ async function finishBall(lobby, ball, catchResult) {
     const match = lobby.match, inn = engine.cur(match);
     match.ball = null;
     clearTimers(lobby);
+    if(catchResult && ball.cBat!=null){
+        const log=inn.catchLog??={};
+        log[inn.striker]=[...(log[inn.striker]||[]),ball.cBat].slice(-5);
+    }
     const pair = [inn.striker, inn.nonStriker];
     const event = engine.applyBall(lobby, match, { bat: ball.bat, bowl: ball.bowl, catchResult });
 
@@ -364,6 +406,10 @@ async function finishBall(lobby, ball, catchResult) {
 /** Shared ending for balls and timeouts. The new state is saved before any message goes out. */
 async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) {
     const match = lobby.match;
+    // Resolve accepted changes before building the chase lineup.
+    if(inningsEnd && !match.challenge && match.innings.length===1){
+        for(const content of subs.commit(lobby))posts.push({content});
+    }
     let stage = null;
     if (inningsEnd) {
         stage = engine.advance(lobby, match);
@@ -412,7 +458,11 @@ async function timeUp(lobby, ball) {
     clearTimers(lobby);
 
     if (ball.phase === "CATCH") {
-        // A batter who doesn't pick is caught. A fielder who doesn't pick drops it.
+        if(ball.cBat===null && ball.cField===null && !ball.retried){
+            ball.retried=true;ball.id=++match.ballSeq;ball.locked=false;
+            return openPhase(lobby,ball,{fresh:true,delay:config.CATCH_DELAY_MS});
+        }
+        if(ball.cField===null)(engine.cur(match).fieldAway??={})[ball.fielderId]=true;
         return finishBall(lobby, ball, { fielderId: ball.fielderId, caught: ball.cBat === null });
     }
     match.ball = null;
@@ -426,6 +476,14 @@ async function timeUp(lobby, ball) {
     const result = engine.applyAfk(lobby, match, missed);
     inn.note = result.notes.map(n => safe(n.text, 200)).join("\n");
     const posts = [];
+    for(const n of result.notes)if(n.kind!=="MISS"&&!findPlayer(lobby,n.id)?.isBot){
+        (match.incidents??={})[n.id]=true;
+        (match.absent??={})[n.id]=true;
+        const side=sideOf(lobby,n.id),vc=lobby.vice?.[side];
+        if(captainOf(lobby,side)===n.id && vc && sideOf(lobby,vc)===side){
+            lobby["captain"+side]=vc;delete lobby.vice[side];
+        }
+    }
     if (result.wicket) posts.push(views.wicketCard(lobby, inn, result.wicket));
     const serious = result.notes.filter(n => n.kind === "RETIRED" || n.kind === "REPLACED");
     if (serious.length) posts.push(views.noteCard(serious, lobby, inn));
@@ -433,18 +491,83 @@ async function timeUp(lobby, ball) {
         for (const payload of posts) await announce(lobby, payload);
         return pause(lobby);
     }
-    await wrapUp(lobby, { posts, inningsEnd: result.inningsEnd, fresh: result.changed });
+    const wanted=inn.replacing&&!inn.blocked?[{kind:"bowler"}]:[];
+    await wrapUp(lobby, { posts,wanted, inningsEnd: result.inningsEnd, fresh: result.changed });
+}
+
+function ensureBowler(lobby){
+    const inn=engine.cur(lobby.match);
+    const options=engine.bowlerOptions(inn);
+    if(!options.length)return false;
+    inn.bowler=options.find(id=>!inn.part.includes(id))||options[0];
+    inn.blocked=false;
+    return true;
+}
+
+// Count one expired availability check as one missed turn. The checks have their own deadlines so a
+// restart, repeated -live, or a slow image upload cannot grant more quota.
+async function backup(lobby){
+    const m=lobby.match,inn=engine.cur(m);
+    m.nextAt=null;
+    const state=m.backup??={misses:inn.bowlMisses||0};
+    const absent=inn.bowlers.some(id=>!inn.part.includes(id)&&inn.unavailable?.[id]&&
+        sideOf(lobby,id)===inn.bowling&&!inn.previousGroup?.includes(id)&&rules.remaining(inn,id)>0);
+    if(absent && state.misses>=6)inn.emergency=1;
+    if(absent && state.misses>=12 && !inn.extended){
+        inn.extended=true;
+        for(const id of inn.part)inn.caps[id]=12;
+        inn.note="Emergency bowling · BAT limit now 2 overs including earlier balls.";
+    }
+    if(ensureBowler(lobby)){
+        delete m.backup;
+        inn.replacing=true;
+        if(!await askCaptains(lobby,[{kind:"bowler"}],{ms:config.CHOICE_MS,fresh:true}))
+            await nextBall(lobby,{fresh:true});
+        return;
+    }
+    const rescue=!absent||inn.extended;
+    state.until??=Date.now()+(rescue?config.RESCUE_MS:config.AVAILABILITY_MS);
+    inn.note=(rescue?"Final call before forfeit":"Bowler availability check "+state.misses+"/12")+" · use -ready or -sub before "+relative(state.until);
+    store.save(lobby);
+    after(lobby,Math.max(1,state.until-Date.now()),async()=>{
+        if(!live(lobby)||m.backup!==state)return;
+        if(rescue)return forfeit(lobby,inn.bowling);
+        state.misses++;
+        delete state.until;
+        await backup(lobby);
+    });
+    return showCard(lobby,{fresh:true});
+}
+
+async function refreshAvailability(lobby){
+    if(!live(lobby))return;
+    const m=lobby.match;
+    if(m.backup){
+        clearTimers(lobby);
+        for(const content of subs.commit(lobby))void discord.post(lobby,{content});
+        return backup(lobby);
+    }
+    return showCard(lobby);
+}
+
+async function reconnect(lobby,side){
+    const m=lobby.match;
+    if(!live(lobby)||m.ball?.locked||m.backup||(!m.ball&&!m.choice&&!m.nextAt)||lobby.grace?.[side])return false;
+    (lobby.grace??={})[side]=true;
+    m.reconnectUntil=Date.now()+config.RECONNECT_MS;
+    await pause(lobby,"Reconnect break · resumes "+relative(m.reconnectUntil));
+    return true;
 }
 
 function promptByDM(lobby, ball) {
     const match = lobby.match, inn = engine.cur(match);
     for (const [slot, id] of slotsOf(lobby, ball)) {
         if (ball[slot] !== null) continue;
-        const range = engine.rangeFor(findPlayer(lobby, id), slot);
+        const range = engine.rangeFor(findPlayer(lobby, id), slot,inn,ball);
         const job = { bat: "You're batting.", bowl: "You're bowling.", cBat: "Save your wicket!", cField: "Take the catch!" }[slot];
         const code = pickCode(lobby);
         discord.getClient().users.fetch(id)
-            .then(user => isWaitingFor(lobby,id) && pickCode(lobby) === code && user.send(`**${safe(teamName(lobby, inn.batting), 30)} ${inn.score}/${inn.wickets}**\n${job} Pick **${range.min} to ${range.max}** in <#${lobby.channelId}> or reply with **${code} ${range.min}** (replace the last digit).`))
+            .then(user => isWaitingFor(lobby,id) && pickCode(lobby) === code && user.send(`**${safe(teamName(lobby, inn.batting), 30)} ${inn.score}/${inn.wickets}**\n${job} ${rules.detail(findPlayer(lobby,id),slot,inn,ball)}\nPlay in <#${lobby.channelId}> or reply with **${code} ${range.min}** (replace the last digit).`))
             .catch(() => {}); // Closed DMs are fine: the buttons in the channel still work.
     }
 }
@@ -470,6 +593,9 @@ async function pause(lobby, reason = "Nobody was picking numbers.") {
 }
 
 function armPausedTimeout(lobby) {
+    if(lobby.match.reconnectUntil){
+        return after(lobby,Math.max(1,lobby.match.reconnectUntil-Date.now()),()=>resume(lobby));
+    }
     const left = Math.max(1000, config.PAUSED_TIMEOUT_MS - (Date.now() - lobby.match.pausedAt));
     after(lobby, left, async () => {
         if (lobby.match.status !== "PAUSED" || !store.isCurrent(lobby) || lobby.match.result) return;
@@ -483,6 +609,7 @@ async function resume(lobby) {
     if (match?.status !== "PAUSED" || !store.isCurrent(lobby)) return false;
     clearTimers(lobby);
     match.status = "LIVE";
+    delete match.reconnectUntil;
     match.idle = 0;
     if (match.result) await finish(lobby);
     else await guard(lobby, () => reopen(lobby));
@@ -491,6 +618,7 @@ async function resume(lobby) {
 
 async function reopen(lobby) {
     const m = lobby.match;
+    if(m.backup)return backup(lobby);
     if (m.nextAt) return tick(lobby,m.nextAt,true);
     if (m.choice) return displayChoice(lobby, m.choice, m.choice.ms || config.CHOICE_MS);
     if (m.ball) {
@@ -533,6 +661,12 @@ async function cancel(lobby) {
 
 async function startMatch(lobby) {
     const { winner, decision } = lobby.toss;
+    if(subs.ranked(lobby)){
+        for(const p of allPlayers(lobby)){
+            const until=!p.isBot && db.cooldown(lobby.guildId,p.id);
+            if(until)return {error:safe(p.name,24)+" has a ranked AFK cooldown until "+relative(until)+"."};
+        }
+    }
     const setup = engine.createMatch(lobby, decision === "BAT" ? winner : other(winner));
     if (setup.error) return setup;
     lobby.match = setup.match;
@@ -573,18 +707,19 @@ function record(lobby, summary) {
         if (lobby.tiedMatchId) db.setResult(lobby.tiedMatchId, winner, `${text} (Super Over)`, summary);
         return null;
     }
-    const people = allPlayers(lobby).filter(p => !p.isBot);
+    const people = participants(lobby).filter(p => !p.isBot);
     if (!people.length) return null;
-    const bothSides = ["A", "B"].every(side => people.some(p => sideOf(lobby, p.id) === side && !p.autoUsed));
+    const bothSides = ["A", "B"].every(side => people.some(p => participantSide(lobby, p.id) === side && !p.autoUsed));
     const ranked = bothSides && !(forfeit && match.innings.length < 2);
     summary.practice = !ranked;
+    if(ranked)for(const id of Object.keys(match.incidents||{}))db.logAbsence(lobby.guildId,id,lobby.id);
     return db.recordMatch({
         lobby, summary, winner, result: text, ranked, potmId: summary.potm?.id || null,
         rows: people.map(p => {
             const st = engine.totalsFor(match.innings, p.id);
             const batted = match.innings.some(i => i.batted.includes(p.id));
             return {
-                userId: p.id, name: p.name, outcome: winner === "T" ? "T" : winner === sideOf(lobby, p.id) ? "W" : "L",
+                userId: p.id, name: p.name, outcome: winner === "T" ? "T" : winner === participantSide(lobby, p.id) ? "W" : "L",
                 ranked: ranked && !p.autoUsed ? 1 : 0, potm: summary.potm?.id === p.id ? 1 : 0,
                 batted: batted ? 1 : 0, out: st.out ? 1 : 0, runs: st.runs, balls: st.balls, fours: st.fours, sixes: st.sixes,
                 wickets: st.wickets, ballsBowled: st.ballsBowled, runsConceded: st.runsConceded, maidens: st.maidens,
@@ -624,7 +759,14 @@ async function finish(lobby, { posts = [] } = {}) {
     // The last innings has no break after it, so its batting and bowling go out before the result.
     const last = match.innings.length - 1;
     if (match.innings[last].balls) await announce(lobby, views.inningsCard(summary, last, discord.canAttach(lobby)));
-    const avatar = await avatarOf(findPlayer(lobby, summary.potm?.id));
+    if(matchId && !summary.practice && match.incidents){
+        const notices=Object.keys(match.incidents).map(id=>{
+            const until=db.cooldown(lobby.guildId,id);
+            return "<@"+id+"> · "+(until?"ranked cooldown until "+relative(until):"ranked AFK warning");
+        });
+        if(notices.length)await discord.post(lobby,{content:notices.join("\n"),allowedMentions:{parse:[]}});
+    }
+    const avatar = await avatarOf(participants(lobby).find(p=>p.id===summary.potm?.id));
     if (lobby.match !== match) return;
     const sent = await discord.post(lobby, await views.resultCard(lobby, summary, { matchId, avatar }));
     // No permission to attach files? Send the same result as text.
@@ -656,6 +798,12 @@ async function forfeit(lobby, side) {
 /** Pick up a saved match after the bot restarts. */
 async function restore(lobby) {
     const match = lobby.match;
+    for(const inn of match.innings)if(!inn.caps){
+        const team=lobby["team"+inn.bowling];
+        inn.caps=rules.quotas(team,match.maxOvers);
+        inn.part=team.filter(p=>p.role==="bat").map(p=>p.id);
+        inn.bowlers=team.filter(engine.canBowl).map(p=>p.id);
+    }
     for (const inn of match.innings) inn.missedChoices ||= { A: 0, B: 0 }; // saved by an older version
     if (match.status === "PAUSED") { armPausedTimeout(lobby); return showCard(lobby, { fresh: true }); }
     await discord.post(lobby, { embeds: [views.embed(null, "🔌 I'm back online. Resuming your saved turn with a fresh timer.")] });
@@ -672,5 +820,5 @@ const isBuried = lobby => rt(lobby).chatter >= config.REPOST_AFTER_MESSAGES;
 const resetChatter = lobby => { rt(lobby).chatter = 0; };
 
 module.exports = {
-    startMatch, startSuperOver, pickCode, submit, choose, showCard, resume, setAuto, cancel, forfeit, restore, isWaitingFor, noteChatter, isBuried, resetChatter, clearTimers
+    options,reconnect,refreshAvailability, startMatch, startSuperOver, pickCode, submit, choose, showCard, resume, setAuto, cancel, forfeit, restore, isWaitingFor, noteChatter, isBuried, resetChatter, clearTimers
 };

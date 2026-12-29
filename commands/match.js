@@ -7,7 +7,7 @@ const flow = require("../systems/flow");
 const actions = require("../systems/actions");
 const views = require("../utils/views");
 const { findTarget } = require("./lobby");
-const { allPlayers, findPlayer, captainOf, sideOf, canManage, teamName } = require("../systems/players");
+const { participants, findPlayer, captainOf, sideOf, canManage, teamName } = require("../systems/players");
 const { overs, plain, safe } = require("../utils/format");
 const { send, notice, settle } = require("./reply");
 
@@ -48,6 +48,7 @@ const handlers = {
         if (!target || target.isBot) return notice(message, args.length ? "I couldn't find that player." : "You're not in this match.");
         if (lobby.cupId && target.id !== user.id) return notice(message,"Cup entrants control their own autopilot.");
         if (target.id !== user.id && !canManage(lobby, user)) return notice(message, "Only the host or an admin can do that for someone else.");
+        if (target.id !== user.id && require("../systems/substitutions").ranked(lobby)) return notice(message,"Players control their own autopilot here. Captains can use -sub.");
         flow.setAuto(lobby, target, !target.auto);
         return send(message, target.auto
             ? `🤖 Autopilot is on for ${views.tag(target)}. Use \`-auto\` to take back over.`
@@ -73,7 +74,7 @@ const handlers = {
         if (!source?.match) return notice(message, "There's no match to export yet.");
         const quote = v => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
         const header = "DiscordUserID,Name,Runs,BallsFaced,StrikeRate,BowlingOvers,LegalBallsBowled,RunsConceded,Wickets,Economy,Catches,DroppedCatches";
-        const lines = allPlayers(source).map(p => {
+        const lines = participants(source).map(p => {
             const st = engine.totalsFor(source.match.innings, p.id);
             // A leading = + - or @ would be read as a formula by spreadsheet apps.
             const name = plain(p.name, 40).replace(/^([=+\-@])/, "'$1");

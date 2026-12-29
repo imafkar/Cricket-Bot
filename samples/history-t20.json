@@ -1,0 +1,597 @@
+{
+  "seed": 32816654,
+  "results": [
+    {
+      "style": "attack",
+      "habit": "random",
+      "mode": "equal",
+      "start": 32816654,
+      "n": 12500,
+      "one": {
+        "balls": 1111529,
+        "short": 3548,
+        "inRange": 4493,
+        "long": 4459,
+        "score": 3782188,
+        "allOut": 11667
+      },
+      "two": {
+        "balls": 946809,
+        "short": 6794,
+        "inRange": 4464,
+        "long": 1242,
+        "score": 3253646,
+        "allOut": 6363
+      },
+      "read": {
+        "calls": 278066,
+        "history": 99091,
+        "informative": 81687,
+        "won": 113201
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 6135,
+      "ties": 34
+    },
+    {
+      "style": "attack",
+      "habit": "random",
+      "mode": "edge",
+      "start": 32829154,
+      "n": 12500,
+      "one": {
+        "balls": 1110989,
+        "short": 3549,
+        "inRange": 4606,
+        "long": 4345,
+        "score": 3780846,
+        "allOut": 11640
+      },
+      "two": {
+        "balls": 945534,
+        "short": 6811,
+        "inRange": 4524,
+        "long": 1165,
+        "score": 3248325,
+        "allOut": 6406
+      },
+      "read": {
+        "calls": 139435,
+        "history": 49990,
+        "informative": 41212,
+        "won": 56835
+      },
+      "blind": {
+        "calls": 138965,
+        "history": 49864,
+        "informative": 0,
+        "won": 56358
+      },
+      "wins": 6280,
+      "ties": 32
+    },
+    {
+      "style": "cautious",
+      "habit": "random",
+      "mode": "equal",
+      "start": 32841654,
+      "n": 12500,
+      "one": {
+        "balls": 1336785,
+        "short": 745,
+        "inRange": 2274,
+        "long": 9481,
+        "score": 3960914,
+        "allOut": 7810
+      },
+      "two": {
+        "balls": 1180913,
+        "short": 2050,
+        "inRange": 4276,
+        "long": 6174,
+        "score": 3592325,
+        "allOut": 5594
+      },
+      "read": {
+        "calls": 285186,
+        "history": 106488,
+        "informative": 90045,
+        "won": 111748
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 6883,
+      "ties": 38
+    },
+    {
+      "style": "cautious",
+      "habit": "random",
+      "mode": "edge",
+      "start": 32854154,
+      "n": 12500,
+      "one": {
+        "balls": 1336432,
+        "short": 737,
+        "inRange": 2323,
+        "long": 9440,
+        "score": 3964172,
+        "allOut": 7819
+      },
+      "two": {
+        "balls": 1177397,
+        "short": 2147,
+        "inRange": 4281,
+        "long": 6072,
+        "score": 3581604,
+        "allOut": 5614
+      },
+      "read": {
+        "calls": 143072,
+        "history": 53382,
+        "informative": 45193,
+        "won": 56210
+      },
+      "blind": {
+        "calls": 142993,
+        "history": 53559,
+        "informative": 0,
+        "won": 55852
+      },
+      "wins": 6285,
+      "ties": 48
+    },
+    {
+      "style": "attack",
+      "habit": "favorite",
+      "mode": "equal",
+      "start": 32866654,
+      "n": 12500,
+      "one": {
+        "balls": 1091448,
+        "short": 3914,
+        "inRange": 4654,
+        "long": 3932,
+        "score": 3707889,
+        "allOut": 11759
+      },
+      "two": {
+        "balls": 925155,
+        "short": 7353,
+        "inRange": 4195,
+        "long": 952,
+        "score": 3172559,
+        "allOut": 6429
+      },
+      "read": {
+        "calls": 274094,
+        "history": 95106,
+        "informative": 79393,
+        "won": 116189
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 6071,
+      "ties": 49
+    },
+    {
+      "style": "attack",
+      "habit": "favorite",
+      "mode": "edge",
+      "start": 32879154,
+      "n": 12500,
+      "one": {
+        "balls": 1097853,
+        "short": 3791,
+        "inRange": 4630,
+        "long": 4079,
+        "score": 3732645,
+        "allOut": 11719
+      },
+      "two": {
+        "balls": 932693,
+        "short": 7216,
+        "inRange": 4247,
+        "long": 1037,
+        "score": 3201677,
+        "allOut": 6381
+      },
+      "read": {
+        "calls": 136980,
+        "history": 47549,
+        "informative": 39572,
+        "won": 58418
+      },
+      "blind": {
+        "calls": 138193,
+        "history": 49369,
+        "informative": 0,
+        "won": 56444
+      },
+      "wins": 6449,
+      "ties": 35
+    },
+    {
+      "style": "cautious",
+      "habit": "favorite",
+      "mode": "equal",
+      "start": 32891654,
+      "n": 12500,
+      "one": {
+        "balls": 1316978,
+        "short": 927,
+        "inRange": 2504,
+        "long": 9069,
+        "score": 3895694,
+        "allOut": 8346
+      },
+      "two": {
+        "balls": 1155099,
+        "short": 2454,
+        "inRange": 4446,
+        "long": 5600,
+        "score": 3500683,
+        "allOut": 5768
+      },
+      "read": {
+        "calls": 281554,
+        "history": 102022,
+        "informative": 87229,
+        "won": 116297
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 6713,
+      "ties": 34
+    },
+    {
+      "style": "cautious",
+      "habit": "favorite",
+      "mode": "edge",
+      "start": 32904154,
+      "n": 12500,
+      "one": {
+        "balls": 1327799,
+        "short": 826,
+        "inRange": 2406,
+        "long": 9268,
+        "score": 3933895,
+        "allOut": 8010
+      },
+      "two": {
+        "balls": 1164681,
+        "short": 2336,
+        "inRange": 4398,
+        "long": 5766,
+        "score": 3538884,
+        "allOut": 5715
+      },
+      "read": {
+        "calls": 140379,
+        "history": 50607,
+        "informative": 43328,
+        "won": 58349
+      },
+      "blind": {
+        "calls": 142229,
+        "history": 53209,
+        "informative": 0,
+        "won": 55884
+      },
+      "wins": 6514,
+      "ties": 48
+    },
+    {
+      "style": "attack",
+      "habit": "repeat",
+      "mode": "equal",
+      "start": 32916654,
+      "n": 12500,
+      "one": {
+        "balls": 1049886,
+        "short": 4806,
+        "inRange": 4469,
+        "long": 3225,
+        "score": 3556752,
+        "allOut": 11955
+      },
+      "two": {
+        "balls": 885744,
+        "short": 8370,
+        "inRange": 3493,
+        "long": 637,
+        "score": 3024217,
+        "allOut": 6403
+      },
+      "read": {
+        "calls": 265513,
+        "history": 86676,
+        "informative": 74180,
+        "won": 123975
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 6096,
+      "ties": 34
+    },
+    {
+      "style": "attack",
+      "habit": "repeat",
+      "mode": "edge",
+      "start": 32929154,
+      "n": 12500,
+      "one": {
+        "balls": 1078240,
+        "short": 4186,
+        "inRange": 4627,
+        "long": 3687,
+        "score": 3657060,
+        "allOut": 11819
+      },
+      "two": {
+        "balls": 912789,
+        "short": 7671,
+        "inRange": 4024,
+        "long": 805,
+        "score": 3126338,
+        "allOut": 6399
+      },
+      "read": {
+        "calls": 134276,
+        "history": 43618,
+        "informative": 37165,
+        "won": 62648
+      },
+      "blind": {
+        "calls": 137485,
+        "history": 48976,
+        "informative": 0,
+        "won": 56054
+      },
+      "wins": 7070,
+      "ties": 37
+    },
+    {
+      "style": "cautious",
+      "habit": "repeat",
+      "mode": "equal",
+      "start": 32941654,
+      "n": 12500,
+      "one": {
+        "balls": 1282002,
+        "short": 1191,
+        "inRange": 3047,
+        "long": 8262,
+        "score": 3786686,
+        "allOut": 9140
+      },
+      "two": {
+        "balls": 1113714,
+        "short": 3140,
+        "inRange": 4799,
+        "long": 4561,
+        "score": 3354996,
+        "allOut": 6024
+      },
+      "read": {
+        "calls": 273121,
+        "history": 92936,
+        "informative": 81351,
+        "won": 124456
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 6455,
+      "ties": 44
+    },
+    {
+      "style": "cautious",
+      "habit": "repeat",
+      "mode": "edge",
+      "start": 32954154,
+      "n": 12500,
+      "one": {
+        "balls": 1306181,
+        "short": 1013,
+        "inRange": 2680,
+        "long": 8807,
+        "score": 3862062,
+        "allOut": 8631
+      },
+      "two": {
+        "balls": 1140141,
+        "short": 2698,
+        "inRange": 4619,
+        "long": 5183,
+        "score": 3449255,
+        "allOut": 5847
+      },
+      "read": {
+        "calls": 137902,
+        "history": 46400,
+        "informative": 40568,
+        "won": 63259
+      },
+      "blind": {
+        "calls": 140830,
+        "history": 52658,
+        "informative": 0,
+        "won": 55283
+      },
+      "wins": 7199,
+      "ties": 42
+    },
+    {
+      "style": "attack",
+      "habit": "vary",
+      "mode": "equal",
+      "start": 32966654,
+      "n": 12500,
+      "one": {
+        "balls": 1151529,
+        "short": 2870,
+        "inRange": 4372,
+        "long": 5258,
+        "score": 3926930,
+        "allOut": 11301
+      },
+      "two": {
+        "balls": 991212,
+        "short": 5687,
+        "inRange": 4979,
+        "long": 1834,
+        "score": 3420016,
+        "allOut": 6275
+      },
+      "read": {
+        "calls": 286461,
+        "history": 108017,
+        "informative": 86973,
+        "won": 104494
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 6223,
+      "ties": 26
+    },
+    {
+      "style": "attack",
+      "habit": "vary",
+      "mode": "edge",
+      "start": 32979154,
+      "n": 12500,
+      "one": {
+        "balls": 1128633,
+        "short": 3283,
+        "inRange": 4422,
+        "long": 4795,
+        "score": 3843931,
+        "allOut": 11481
+      },
+      "two": {
+        "balls": 962966,
+        "short": 6365,
+        "inRange": 4715,
+        "long": 1420,
+        "score": 3316122,
+        "allOut": 6311
+      },
+      "read": {
+        "calls": 142123,
+        "history": 53706,
+        "informative": 43184,
+        "won": 51927
+      },
+      "blind": {
+        "calls": 140069,
+        "history": 49832,
+        "informative": 0,
+        "won": 56920
+      },
+      "wins": 5628,
+      "ties": 31
+    },
+    {
+      "style": "cautious",
+      "habit": "vary",
+      "mode": "equal",
+      "start": 32991654,
+      "n": 12500,
+      "one": {
+        "balls": 1369954,
+        "short": 489,
+        "inRange": 1784,
+        "long": 10227,
+        "score": 4070880,
+        "allOut": 6837
+      },
+      "two": {
+        "balls": 1221681,
+        "short": 1564,
+        "inRange": 3648,
+        "long": 7288,
+        "score": 3743555,
+        "allOut": 5299
+      },
+      "read": {
+        "calls": 293265,
+        "history": 115872,
+        "informative": 95560,
+        "won": 102676
+      },
+      "blind": {
+        "calls": 0,
+        "history": 0,
+        "informative": 0,
+        "won": 0
+      },
+      "wins": 7142,
+      "ties": 36
+    },
+    {
+      "style": "cautious",
+      "habit": "vary",
+      "mode": "edge",
+      "start": 33004154,
+      "n": 12500,
+      "one": {
+        "balls": 1351195,
+        "short": 614,
+        "inRange": 2113,
+        "long": 9773,
+        "score": 4008042,
+        "allOut": 7381
+      },
+      "two": {
+        "balls": 1198825,
+        "short": 1844,
+        "inRange": 3971,
+        "long": 6685,
+        "score": 3654873,
+        "allOut": 5415
+      },
+      "read": {
+        "calls": 145506,
+        "history": 57407,
+        "informative": 47403,
+        "won": 50951
+      },
+      "blind": {
+        "calls": 143963,
+        "history": 53697,
+        "informative": 0,
+        "won": 56691
+      },
+      "wins": 5592,
+      "ties": 43
+    }
+  ]
+}

@@ -23,14 +23,15 @@ function simulate(size, overs, mode = "classic", difficulty = "normal") {
     const m = l.match = e.createMatch(l,Math.random() < 0.5 ? "A" : "B").match;
     while (!m.result) {
         const i = e.cur(m), batter = findPlayer(l,i.striker);
+        if(i.blocked)throw Error("Bowling dead end "+[size,overs,mode,i.balls]);
         if (i.balls >= overs*6 || i.dismissed.includes(i.striker) || i.striker === i.nonStriker)
             throw new Error("Invalid turn");
-        const ctx = {difficulty,need:m.target == null ? null : m.target - i.score,left:overs*6-i.balls,
-            wickets:(m.maxWickets ?? size-1)-i.wickets,batterMax:e.rangeFor(batter,"bat").max};
-        const bat = bots.choose("bat",e.rangeFor(batter,"bat"),{...ctx,opponentPicks:m.histories.bowl[i.bowler]});
-        const bowl = bots.choose("bowl",{min:0,max:6},{...ctx,opponentPicks:m.histories.bat[i.striker]});
+        const ctx = {difficulty,catchChance:e.getsCatchChance(batter,i),need:m.target == null ? null : m.target - i.score,left:overs*6-i.balls,
+            wickets:(m.maxWickets ?? size-1)-i.wickets,batterMax:e.rangeFor(batter,"bat",i).max};
+        const bat = bots.choose("bat",e.rangeFor(batter,"bat",i),{...ctx,ownPicks:m.histories.bat[i.striker],opponentPicks:m.histories.bowl[i.bowler]});
+        const bowl = bots.choose("bowl",e.rangeFor(findPlayer(l,i.bowler),"bowl",i),{...ctx,ownPicks:m.histories.bowl[i.bowler],opponentPicks:m.histories.bat[i.striker]});
         if (!Number.isInteger(bat) || bat<0 || bat>ctx.batterMax || !Number.isInteger(bowl) || bowl<0 || bowl>6) throw new Error("Illegal pick");
-        const catchResult = e.outcomeOf(batter,bat,bowl)==="CATCH" ? {fielderId:e.pickFielder(l,i).id,caught:Math.random()<1/3} : null;
+        const catchResult = e.outcomeOf(batter,bat,bowl,i)==="CATCH" ? {fielderId:e.pickFielder(l,i).id,caught:Math.random()<1/e.protection(batter,i,bat)} : null;
         const ev = e.applyBall(l,m,{bat,bowl,catchResult});
         if (ev.inningsEnd) {
             if (ev.incoming) throw new Error("Extra batter on the final ball");
