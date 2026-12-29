@@ -103,7 +103,7 @@ async function records({ message, user, command, args, lobby }) {
         const {W,L,T} = db.headToHead(guild,user.id,other.id);
         return send(message,{embeds:[views.embed("Head to head · ranked",safe(user.name)+" vs "+safe(other.username)+"\n**"+ W +"** wins · **"+L+"** losses · **"+T+"** ties")]});
     }
-    const lines = ["runs","wickets","wins","sixes","potm","catches"].map(metric => {
+    const lines = ["runs","wickets","wins","potm","catches"].map(metric => {
         const [p] = db.leaderboard(guild,metric), def = db.LEADERBOARDS[metric];
         return def.label + "  ·  " + (p ? "**"+safe(p.name)+"**  "+def.format(p.score) : "—");
     });

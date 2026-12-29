@@ -1,3 +1,12 @@
+# Mid Wicket v3.3.0
+
+- Wickets always show an image. The old ones were tenor.com page links, which Discord can't display. The bot now draws and attaches its own picture for caught, bowled and timed out. You can add your own GIF files in assets/gifs/.
+- The live card is one bold scoreboard image with fixed columns and one short line saying what to do. The number buttons no longer disappear between balls.
+- Removed the ball-by-ball commentary. The card shows the two numbers played instead.
+- Removed 4s, 6s and points from every scoreboard, profile, leaderboard, record and the CSV. The database keeps its columns, so nothing saved is lost.
+- Simpler innings, match, player stats and Player of the Match images. The run chart is on the Analysis page.
+- No changes to the rules, timers or database.
+
 # Mid Wicket v3.1.1
 
 - The over now uses stitched cricket balls with dark numerals. A white W on red identifies wickets.

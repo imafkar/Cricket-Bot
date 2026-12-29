@@ -99,7 +99,7 @@ test("last-ball wicket never creates a phantom innings", async()=>{
 test("locked picks, fielder and catch survive consecutive database reopenings",async()=>{
     const {w,l}=await startPair();
     const ack=await w.pick("10",4);
-    assert.match(ack.replies[0].content,/Locked in/);
+    assert.match(ack.replies[0].content,/🔒 \*\*4\*\*/);
     const saved=await restart(l);
     assert.equal(saved.match.ball.bat,4);
     await w.pick("20",4);

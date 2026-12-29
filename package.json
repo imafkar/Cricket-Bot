@@ -1,6 +1,6 @@
 {
   "name": "cricketbot",
-  "version": "3.1.1",
+  "version": "3.3.0",
   "description": "Mid Wicket: a hand-cricket bot for Discord",
   "main": "index.js",
   "scripts": {

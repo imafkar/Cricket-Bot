@@ -2,6 +2,7 @@
 const {
     ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, AttachmentBuilder
 } = require("discord.js");
+const fs = require("node:fs");
 const path = require("node:path");
 const config = require("../config");
 const engine = require("../systems/engine");
@@ -157,132 +158,123 @@ function tossCard(lobby) {
 // ------------------------------------
 
 const over = require("./over");
-const delivery = inn => Math.floor(inn.balls / 6) + "." + (inn.balls % 6 + 1);
+
+const label = lobby => {
+    const match = lobby.match, inn = engine.cur(match);
+    return match.challenge ? "CHASE" : lobby.mode === "duel" ? "DUEL"
+        : match.superOver || lobby.mode === "sprint" ? "SUPER OVER" : inn.number === 1 ? "1ST INNINGS" : "2ND INNINGS";
+};
+
+/** The facts on the scoreboard, in the order they are drawn. The image and the text version both use this. */
+function board(lobby) {
+    const match = lobby.match, inn = engine.cur(match), ball = match.ball;
+    const asking = kind => match.choice?.tasks.find(t => t.kind === kind && !t.done);
+    const batter = (id, onStrike) => {
+        const open = asking("openers") || asking("batter")?.replaces === id;
+        const st = inn.stats[id];
+        return { tag: onStrike ? "BAT" : "", on: onStrike, name: open ? "Choosing…" : findPlayer(lobby, id).name, open: Boolean(open),
+            big: open ? "" : String(st.runs), small: open ? "" : `off ${st.balls}` };
+    };
+    const bowler = inn.stats[inn.bowler], choosingBowler = Boolean(asking("bowler"));
+    const need = match.target === null ? null : Math.max(0, match.target - inn.score), left = match.maxOvers * 6 - inn.balls;
+    const strip = over.current(inn);
+    return {
+        label: label(lobby), side: inn.batting, team: teamName(lobby, inn.batting),
+        score: `${inn.score}/${inn.wickets}`, overs: f.overs(inn.balls), of: match.maxOvers,
+        need: need === null ? null : `NEED ${need} FROM ${left} BALL${left === 1 ? "" : "S"}`,
+        // During a catch, show the two matching numbers that caused it.
+        played: ball?.phase === "CATCH" ? { bat: ball.bat, bowl: ball.bowl, tag: "SAME" } : inn.played || null,
+        rows: [
+            batter(inn.striker, true),
+            ...(inn.solo ? [] : [batter(inn.nonStriker, false)]),
+            { tag: "BOWL", name: choosingBowler ? "Choosing…" : findPlayer(lobby, inn.bowler).name, open: choosingBowler,
+                big: choosingBowler ? "" : `${bowler.wickets}-${bowler.runsConceded}`, small: choosingBowler ? "" : `${f.overs(bowler.ballsBowled)} ov` }
+        ],
+        catching: ball?.phase === "CATCH" ? findPlayer(lobby, ball.fielderId).name : null,
+        over: { title: strip?.last ? "LAST OVER" : "THIS OVER", marks: strip?.balls || [], total: strip?.total || "" }
+    };
+}
+
+const boardAlt = b => `${b.team} ${b.score} after ${b.overs} of ${b.of} overs. ${b.need ? `${b.need.toLowerCase()}. ` : ""}` +
+    b.rows.map(r => `${r.name} ${r.big} ${r.small}`.trim()).join(", ") + (b.over.marks.length ? `. ${b.over.title.toLowerCase()}: ${b.over.marks.join(" ")}` : "");
 
 function liveCard(lobby, images = true) {
-    const inn = engine.cur(lobby.match);
-    const row = over.current(inn);
-    const image = row && images && !over.hasEmojis() && draw(() => render.overImage(inn));
-    const payload = matchCard(lobby, image ? null : over.inline(row));
-    payload.attachments = [];
+    const b = board(lobby), inn = engine.cur(lobby.match);
+    const image = images && draw(() => render.liveImage(b, inn));
+    const { content, status, components } = turn(lobby);
+    const e = embed(null, null, b.catching ? C.gold : sideColor(b.side));
+    const payload = { content, embeds: [e], components, attachments: [] };
     if (image) {
-        payload.embeds[0].setImage("attachment://over.png");
-        payload.files = [png(image,"over.png",over.alt(row))];
+        e.setDescription(status).setImage("attachment://live.png");
+        payload.files = [png(image, "live.png", boardAlt(b))];
+    } else {
+        e.setTitle(`${f.safe(b.team, 30)}  ${b.score}  (${b.overs}/${b.of})`);
+        e.setDescription([
+            b.need && `**${b.need}**`,
+            ...b.rows.map(r => `${r.tag === "BOWL" ? "🎯" : r.on ? "🏏" : "▫️"} **${f.safe(r.name, 20)}**  ${r.big} ${r.small}`),
+            over.inline(over.current(inn)), "", status
+        ].filter(v => v !== null && v !== false && v !== undefined).join("\n"));
     }
-    return scoped(lobby,payload);
+    return scoped(lobby, payload);
 }
 
-function chaseLine(match, inn) {
-    const need = Math.max(0, match.target - inn.score), left = match.maxOvers * 6 - inn.balls;
-    const rate = left ? (need * 6 / left).toFixed(1) : "-";
-    return `Need **${need}** off **${f.plural(left, "ball")}**  ·  target ${match.target}  ·  RRR ${rate}`;
-}
-
-function rateLine(match, inn) {
-    if (!inn.balls) return "First ball coming up";
-    const rate = inn.score * 6 / inn.balls;
-    return `Run rate **${rate.toFixed(1)}**  ·  projected **${Math.round(rate * match.maxOvers)}**`;
-}
-
-function matchCard(lobby,overLine) {
+/** What has to happen now: one bold line, who we're waiting for, and the controls. */
+function turn(lobby) {
     const match = lobby.match, inn = engine.cur(match), ball = match.ball;
     const P = id => findPlayer(lobby, id);
-    const bat = id => {
-        const st = inn.stats[id];
-        return `**${name(lobby, id)}**${isAuto(P(id)) && !P(id).isBot ? " 🤖" : ""}  ${st.runs} (${st.balls})`;
+    const people = ids => ids.map(P).filter(p => p && !isAuto(p)).map(p => `<@${p.id}>`).join(" ");
+    const say = (heading, ...lines) => [`### ${heading}`, ...lines].filter(Boolean).join("\n");
+    const state = (id, picked) => `${picked ? "✅" : "⏳"} **${name(lobby, id)}**`;
+    const note = inn.note ? `⌛ ${f.clip(inn.note, 500)}` : null;
+    const score = button("mt:score", "Scorecard", ButtonStyle.Secondary, { emoji: "📋" });
+
+    if (match.status === "PAUSED") return {
+        content: "", components: [row(button("mt:resume", "Resume match", ButtonStyle.Success, { emoji: "▶️" }), score)],
+        status: say("⏸️ Match paused", match.pauseReason || null, match.result ? null : `-# Closes after ${config.PAUSED_TIMEOUT_MS / 60000} minutes`)
     };
-    const bowler = inn.stats[inn.bowler];
-    const asking = kind => match.choice?.tasks.find(t => t.kind === kind && !t.done);
-    const choosing = id => asking("batter")?.replaces === id;
-    const catching = ball?.phase === "CATCH";
-    const label = match.challenge ? "CHASE CHALLENGE" : lobby.mode === "duel" ? "DUEL" : match.superOver || lobby.mode === "sprint" ? "SUPER OVER" : `${inn.number === 1 ? "1ST" : "2ND"} INNINGS`;
+    if (match.choice) return choiceTurn(lobby, score, note);
 
-    const e = embed(
-        `${f.safe(teamName(lobby, inn.batting), 30)}  ${inn.score}/${inn.wickets}`,
-        [
-            `**${f.overs(inn.balls)}** / ${match.maxOvers} overs`,
-            inn.number === 2 ? chaseLine(match, inn) : rateLine(match, inn),
-            "",
-            `🏏 ${asking("openers") || choosing(inn.striker) ? "*to be chosen*" : bat(inn.striker)}`,
-            inn.solo ? null : `▫️ ${asking("openers") || choosing(inn.nonStriker) ? "*to be chosen*" : bat(inn.nonStriker)}`,
-            `🎯 ${asking("bowler") ? "*to be chosen*" : `**${name(lobby, inn.bowler)}**  ${bowler.wickets}-${bowler.runsConceded} (${f.overs(bowler.ballsBowled)})`}`,
-            inn.solo ? null : `Partnership **${inn.partnership.runs}** (${inn.partnership.balls})  ·  CRR **${f.economy(inn.score, inn.balls)}**`,
-            overLine
-        ].filter(v => v !== null).join("\n"),
-        catching ? C.gold : sideColor(inn.batting)
-    ).setAuthor({ name: `MID WICKET  •  ${label}` });
-
-    if (inn.gif && !catching) e.setThumbnail(inn.gif);
-    if (inn.last && !catching) e.addFields({ name: "Last ball", value: f.clip(inn.last, 900) });
-
-    if (match.status === "PAUSED") {
-        e.addFields({ name: "⏸️ Match paused", value: (match.pauseReason || "Paused.") + " Press **Resume** when ready." + (match.result ? "" : " Closes after " + config.PAUSED_TIMEOUT_MS / 60000 + " minutes.") });
-        return { content: "", embeds: [e], components: [row(button("mt:resume", "Resume match", ButtonStyle.Success, { emoji: "▶️" }), button("mt:score", "Scorecard"))] };
-    }
-
-    if (match.choice) return choiceCard(lobby, e);
-
-    let content = "";
-    const components = [];
+    const tools = inn.solo ? [score] : [button("mt:captain", "Captain", ButtonStyle.Secondary, { emoji: "👑" }), score];
+    // The number buttons keep their place between balls, so nothing jumps around under your thumb.
+    const pad = (key, disabled) => {
+        const n = i => button(`pk:${key}:${i}`, String(i), ButtonStyle.Primary, { disabled });
+        return [row(...[0, 1, 2, 3, 4].map(n)), row(n(5), n(6), ...tools)];
+    };
     if (match.nextAt && !ball) {
         const seconds = Math.max(1, Math.ceil((match.nextAt - Date.now()) / 1000));
-        e.addFields({
-            name: "⏳ Next ball " + delivery(inn) + " in " + seconds + "s",
-            value: "🏏 " + name(lobby,inn.striker) + "  ·  🎯 " + name(lobby,inn.bowler) + "\nNumber buttons open after the countdown."
-        });
+        return { content: people([inn.striker, inn.bowler]), status: say(`Next ball in ${seconds}`, note), components: pad("next", true) };
     }
-    if (ball) {
-        const state = (id, picked) => `${picked ? "✅" : "⏳"} ${name(lobby, id)}`;
-        const waiting = ball.deadline && !ball.locked;
-        const clock = waiting ? "\n⏱️ Picks close " + f.relative(ball.deadline)
-            : ball.resolveAt ? "\n⏳ Result " + f.relative(ball.resolveAt) : "";
-        const oneIn = catching ? (ball.cBat !== null || ball.cField !== null) : (ball.bat !== null || ball.bowl !== null);
-        const status = waiting && oneIn ? "Waiting for " + name(lobby,catching
-            ? (ball.cBat === null ? inn.striker : ball.fielderId)
-            : (ball.bat === null ? inn.striker : inn.bowler)) : "Pick now";
-        const people = ids => ids.map(P).filter(p => p && !isAuto(p)).map(p => `<@${p.id}>`).join(" ");
-        if (catching) {
-            e.addFields({
-                name: "🧤 Catch " + delivery(inn) + "  ·  " + (waiting ? status + "  ·  1–3" : "Resolving"),
-                value: `Same number and it's **caught**. Different and it's **dropped**.\n${state(inn.striker, ball.cBat !== null)} (batter)  ${state(ball.fielderId, ball.cField !== null)} (fielder)${clock}`
-            });
-            content = people([inn.striker, ball.fielderId]);
-            if (waiting) components.push(row(...[1, 2, 3].map(n => button(`pk:${ball.id}C:${n}`, String(n), ButtonStyle.Success))));
-        } else {
-            e.addFields({
-                name: "🏏 Ball " + delivery(inn) + "  ·  " + (waiting ? status + (P(inn.striker).role === "bowl" ? "  ·  Bat 0–4, bowl 0–6" : "  ·  0–6") : "Autoplay"),
-                value: `${state(inn.striker, ball.bat !== null)} (batting)  ${state(inn.bowler, ball.bowl !== null)} (bowling)${clock}`
-            });
-            content = people([inn.striker, inn.bowler]);
-            if (waiting) {
-                const key = n => button(`pk:${ball.id}B:${n}`, String(n), ButtonStyle.Primary);
-                components.push(row(...[0, 1, 2, 3, 4].map(key)), row(key(5), key(6)));
-            }
-        }
-    }
-    const tools = [button("mt:captain", "Captain", ButtonStyle.Secondary, { emoji: "👑" }), button("mt:score", "Scorecard", ButtonStyle.Secondary, { emoji: "📋" })];
-    if (inn.solo) tools.shift();
-    tools.push(button("mt:analysis", "Analysis", ButtonStyle.Secondary, { emoji: "📈" }));
-    components.push(row(...tools));
-    return { content, embeds: [e], components };
+    if (!ball) return { content: "", status: say("Getting ready", note), components: [row(...tools)] };
+
+    const waiting = ball.deadline && !ball.locked;
+    if (ball.phase === "CATCH") return {
+        content: people([inn.striker, ball.fielderId]),
+        status: say(waiting ? "🧤 Catch! Pick 1, 2 or 3" : "🧤 Catch!",
+            `${state(inn.striker, ball.cBat !== null)}  ${state(ball.fielderId, ball.cField !== null)}`,
+            `-# Same number = out${waiting ? `  ·  closes ${f.relative(ball.deadline)}` : ""}`),
+        components: [...(waiting ? [row(...[1, 2, 3].map(n => button(`pk:${ball.id}C:${n}`, String(n), ButtonStyle.Success)))] : []), row(...tools)]
+    };
+    if (!waiting) return { content: people([inn.striker, inn.bowler]), status: say("Ball in play", note), components: [row(...tools)] };
+    const limited = P(inn.striker).role === "bowl" && !isAuto(P(inn.striker));
+    return {
+        content: people([inn.striker, inn.bowler]),
+        status: say("Pick a number", `${state(inn.striker, ball.bat !== null)}  ${state(inn.bowler, ball.bowl !== null)}`,
+            `-# ${limited ? `${name(lobby, inn.striker)} can bat 0 to 4  ·  ` : ""}Closes ${f.relative(ball.deadline)}`, note),
+        components: pad(`${ball.id}B`, false)
+    };
 }
 
 const CHOICES = {
-    openers: { ask: "the opening pair", placeholder: "Choose two openers" },
+    openers: { ask: "the openers", placeholder: "Choose two openers" },
     batter: { ask: "the next batter", placeholder: "Choose the next batter" },
     bowler: { ask: "the bowler", placeholder: "Choose the bowler" }
 };
 
 /** The live card while captains choose. Each captain only controls their own dropdown. */
-function choiceCard(lobby, e) {
+function choiceTurn(lobby, score, note) {
     const { choice } = lobby.match, inn = engine.cur(lobby.match);
     const open = choice.tasks.filter(t => !t.done);
     const role = id => ROLE_INFO[findPlayer(lobby, id).role]?.name || "";
-    e.addFields({
-        name: "👑 Captains choosing for ball " + delivery(inn),
-        value: choice.tasks.map(t => `${t.done ? "✅" : "⏳"} **${name(lobby, t.captain)}** picks ${CHOICES[t.kind].ask}`).join("\n") +
-            `\nI'll choose if there's no answer ${f.relative(choice.deadline)}`
-    });
     const rows = open.map(t => {
         const auto = t.kind === "bowler" ? inn.bowler : t.kind === "batter" ? t.replaces : null;
         const describe = id => {
@@ -300,44 +292,53 @@ function choiceCard(lobby, e) {
     });
     return {
         content: [...new Set(open.map(t => t.captain))].map(id => `<@${id}>`).join(" "),
-        embeds: [e], components: [...rows, row(
-            ...(open.some(t => t.kind === "openers") ? [button(`ch:${choice.id}:openers:auto`, "Usual openers", ButtonStyle.Secondary, { emoji: "🎲" })] : []),
-            button("mt:score", "Scorecard", ButtonStyle.Secondary, { emoji: "📋" })
+        status: [
+            "### 👑 Captain's choice",
+            choice.tasks.map(t => `${t.done ? "✅" : "⏳"} **${name(lobby, t.captain)}** picks ${CHOICES[t.kind].ask}`).join("\n"),
+            `-# Picked for you ${f.relative(choice.deadline)}`, note
+        ].filter(Boolean).join("\n"),
+        components: [...rows, row(
+            ...(open.some(t => t.kind === "openers") ? [button(`ch:${choice.id}:openers:auto`, "Usual openers", ButtonStyle.Secondary, { emoji: "🎲" })] : []), score
         )]
     };
 }
 
-// The catch GIFs you chose.
-const GIFS = {
-    keeperCatch: "https://tenor.com/pSFLKBZ62Zf.gif", catch: "https://tenor.com/sQlTeMe8h9s.gif",
-    keeperDrop: "https://tenor.com/b0je2.gif", drop: "https://tenor.com/gkCOp09NgAq.gif"
-};
-const isKeeper = (lobby, id) => findPlayer(lobby, id)?.role === "wk";
+// Your own wicket GIFs. Save a GIF into assets/gifs/ with one of these names and it's used from
+// the next restart: caught.gif, keeper.gif (caught by the keeper), bowled.gif.
+// They have to be files. A tenor.com/xxxx.gif link opens a web page, so Discord can't show it.
+const GIFS = Object.fromEntries(["caught", "keeper", "bowled"].flatMap(kind => {
+    const file = path.join(__dirname, "..", "assets", "gifs", `${kind}.gif`);
+    return fs.existsSync(file) ? [[kind, file]] : [];
+}));
 
-function wicketCard(lobby, inn, wicket, incomingId, line) {
-    const st = inn.stats[wicket.batterId];
-    const duck = st.runs === 0 && wicket.how !== "Timed out" ? " 🦆" : "";
-    const e = embed("☝️ WICKET!", [
-        line,
-        `**${name(lobby, wicket.batterId)}**  ${st.runs} (${st.balls})${duck}`,
-        `*${f.safe(wicket.text, 60)}*`,
-        "",
-        `${f.safe(teamName(lobby, inn.batting), 30)} **${wicket.score}/${wicket.wicket}** after ${wicket.over} overs`,
-        `Partnership: ${wicket.partnership.runs} (${wicket.partnership.balls})`,
-        incomingId ? `Next in: **${name(lobby, incomingId)}**` : null
-    ].filter(v => v !== null && v !== undefined).join("\n"), C.wicket);
-    if (wicket.how === "Caught") e.setImage(isKeeper(lobby, wicket.fielderId) ? GIFS.keeperCatch : GIFS.catch);
-    return { embeds: [e] };
+/** Every wicket gets a picture. It's drawn by the bot and attached, so there's no link to break. */
+function wicketCard(lobby, inn, wicket) {
+    const st = inn.stats[wicket.batterId], batter = findPlayer(lobby, wicket.batterId);
+    const fielder = findPlayer(lobby, wicket.fielderId), bowler = findPlayer(lobby, wicket.bowlerId);
+    const how = fielder ? `Caught by ${fielder.name}` : bowler ? `Bowled by ${bowler.name}` : "Timed out";
+    const facts = {
+        kind: fielder ? "CAUGHT" : bowler ? "BOWLED" : "TIME", how, name: batter.name, runs: st.runs, balls: st.balls,
+        team: teamName(lobby, inn.batting), side: inn.batting, score: `${wicket.score}/${wicket.wicket}`
+    };
+    const text = embed(`☝️ OUT!  ${f.safe(batter.name)}  ${st.runs} (${st.balls})`, `**${f.safe(how, 60)}**\n${f.safe(facts.team, 30)} **${facts.score}**`, C.wicket);
+    const image = draw(() => render.wicketImage(facts));
+    if (!image) return { embeds: [text] };
+    const files = [png(image, "wicket.png", `Out! ${batter.name} ${st.runs} off ${st.balls}. ${how}. ${facts.team} ${facts.score}`)];
+    const embeds = [new EmbedBuilder().setColor(C.wicket).setImage("attachment://wicket.png")];
+    const gif = GIFS[fielder ? (fielder.role === "wk" && GIFS.keeper ? "keeper" : "caught") : bowler ? "bowled" : ""];
+    if (gif) {
+        embeds.push(new EmbedBuilder().setColor(C.wicket).setImage("attachment://moment.gif"));
+        files.push(new AttachmentBuilder(gif, { name: "moment.gif", description: how }));
+    }
+    return { embeds, files, fallback: { embeds: [text] } };
 }
-
-const dropGif = (lobby, fielderId) => (isKeeper(lobby, fielderId) ? GIFS.keeperDrop : GIFS.drop);
 
 function milestoneCard(lobby, inn, m) {
     const who = `**${name(lobby, m.playerId)}**`, st = inn.stats[m.playerId];
     const text = {
-        BAT: () => [m.mark >= 100 ? `💯 ${m.mark} up!` : "⭐ Fifty!", `${who} reaches **${m.mark}** off ${st.balls} balls, with ${st.fours} fours and ${st.sixes} sixes.`],
-        HATTRICK: () => ["🎩 HAT-TRICK!", `Three wickets in three balls for ${who}!`],
-        FIVE: () => ["🔥 Five wickets!", `${who} has **${st.wickets}-${st.runsConceded}**.`]
+        BAT: () => [`⭐ ${m.mark} up!`, `${who}  ${st.runs} off ${st.balls}`],
+        HATTRICK: () => ["🎩 Hat-trick!", who],
+        FIVE: () => ["🔥 Five wickets!", `${who}  ${st.wickets}-${st.runsConceded}`]
     }[m.type]();
     return { embeds: [embed(...text, C.gold)] };
 }
@@ -347,29 +348,24 @@ const noteCard = notes => ({ embeds: [embed("⌛ Out of time", notes.map(n => f.
 function startCard(lobby) {
     const match = lobby.match, inn = engine.cur(match);
     const title = match.challenge ? "🎯 Chase " + match.target + " in " + f.plural(match.maxOvers, "over") : inn.solo ? "⚔️ Duel · one wicket each" : match.superOver || lobby.mode === "sprint" ? "⚡ Super Over!" : `🏏 Match on!  ${f.plural(match.maxOvers, "over")} a side`;
-    const lines = [
-        `**${f.safe(teamName(lobby, inn.batting), 30)}** bat first against **${f.safe(teamName(lobby, inn.bowling), 30)}**.`,
-        "",
-        inn.solo ? "Pick 0–6. Matching numbers end the innings." : match.superOver || lobby.mode === "sprint" ? "One over each. Two wickets and you're all out." : "The batter and bowler each pick a number on the card below. **Different** numbers score the batter's runs. **The same** number means trouble."
-    ];
-    return { embeds: [embed(title, lines.join("\n"), sideColor(inn.batting))] };
+    const rule = inn.solo ? "Same number = out." : match.superOver || lobby.mode === "sprint" ? "Two wickets and you're all out." : "Different numbers score runs. The same number is a wicket chance.";
+    return { embeds: [embed(title, `**${f.safe(teamName(lobby, inn.batting), 30)}** bat first\n-# ${rule}`, sideColor(inn.batting))] };
 }
 
 function breakCard(lobby, images = true) {
     const match = lobby.match, [first, second] = match.innings, summary = summarise(lobby);
     const image = images && draw(() => render.inningsImage(summary, 0));
-    const e = embed(`Innings break: ${f.safe(teamName(lobby, second.batting), 30)} need ${match.target}`,
-        `${image ? "" : `**${f.safe(teamName(lobby, first.batting), 30)}** made **${first.score}/${first.wickets}** in ${f.overs(first.balls)} overs.\n`}` +
-        `That's **${(match.target / match.maxOvers).toFixed(1)}** an over from ${f.plural(match.maxOvers, "over")}.`, sideColor(second.batting));
+    const e = embed(`${f.safe(teamName(lobby, second.batting), 30)} need ${match.target} from ${f.plural(match.maxOvers, "over")}`,
+        image ? null : `**${f.safe(teamName(lobby, first.batting), 30)}**  ${first.score}/${first.wickets}  (${f.overs(first.balls)})`, sideColor(second.batting));
     if (!image) return { embeds: [e], components: [row(button("sc:live:1", "Scorecard", ButtonStyle.Secondary, { emoji: "📋" }))] };
     e.setImage("attachment://innings.png");
     return { embeds: [e], files: [png(image, "innings.png", inningsAlt(summary, 0))] };
 }
 
-const potmLine = (lobby, { id, stats: st, points }) => {
+const potmLine = (lobby, { id, stats: st }) => {
     const batted = lobby.match.innings.some(i => i.batted.includes(id));
     return [`**${name(lobby, id)}**`, batted && `${st.runs} (${st.balls})`, st.ballsBowled && `${st.wickets}-${st.runsConceded}`,
-        st.catches && f.plural(st.catches, "catch").replace("catchs", "catches"), `${points} points`].filter(Boolean).join("  ·  ");
+        st.catches && f.plural(st.catches, "catch").replace("catchs", "catches")].filter(Boolean).join("  ·  ");
 };
 
 /** Full time: the match graphic, then the player of the match, then the buttons. */
@@ -435,7 +431,7 @@ function scorecard(summary, page, key, images = true) {
         button(`sc:${key}:${id}`, label, id === page ? ButtonStyle.Primary : ButtonStyle.Secondary, { disabled: id === page })))];
     if (page === "so") summary = summary.deciders.at(-1);
     const index = page === "2" ? 1 : 0;
-    const image = images && draw(() => (page === "sum" || page === "so" ? render.resultImage(summary) : page === "stats" ? render.statsImage(summary) : render.inningsImage(summary, index)));
+    const image = images && draw(() => (page === "sum" || page === "so" ? render.resultImage(summary, { chart: true }) : page === "stats" ? render.statsImage(summary) : render.inningsImage(summary, index)));
     if (!image) return { ...textPage(summary, index, page), components };
 
     const e = embed(null, null, page === "sum" || page === "stats" ? C.gold : sideColor(summary.innings[index].batting))
@@ -472,18 +468,18 @@ function textScorecard(summary, index) {
     const who = id => summary.players[id]?.name || "Unknown";
     const atCrease = id => summary.live && inn === summary.innings.at(-1) && (id === inn.striker || id === inn.nonStriker);
 
-    const batting = [`${f.cell("BATTER", 14)}${f.num("R", 4)}${f.num("B", 4)}${f.num("4s", 4)}${f.num("6s", 4)}`];
+    const batting = [`${f.cell("BATTER", 14)}${f.num("R", 4)}${f.num("B", 4)}`];
     const waiting = [];
     for (const id of [...inn.batted, ...inn.order.filter(x => !inn.batted.includes(x))]) {
         const st = inn.stats[id];
         if (!inn.batted.includes(id)) { waiting.push(who(id)); continue; }
-        batting.push(`${f.cell(who(id) + (atCrease(id) ? "*" : ""), 14)}${f.num(st.runs, 4)}${f.num(st.balls, 4)}${f.num(st.fours, 4)}${f.num(st.sixes, 4)}`);
+        batting.push(`${f.cell(who(id) + (atCrease(id) ? "*" : ""), 14)}${f.num(st.runs, 4)}${f.num(st.balls, 4)}`);
         batting.push(`  ${f.plain(st.dismissal || (atCrease(id) ? "batting" : "not out"), 30)}`);
     }
-    const bowling = [`${f.cell("BOWLER", 13)}${f.num("O", 5)}${f.num("M", 3)}${f.num("R", 4)}${f.num("W", 3)}${f.num("Econ", 6)}`];
+    const bowling = [`${f.cell("BOWLER", 13)}${f.num("O", 5)}${f.num("R", 4)}${f.num("W", 3)}`];
     for (const id of inn.bowlers) {
         const st = inn.stats[id];
-        if (st.ballsBowled) bowling.push(`${f.cell(who(id), 13)}${f.num(f.overs(st.ballsBowled), 5)}${f.num(st.maidens, 3)}${f.num(st.runsConceded, 4)}${f.num(st.wickets, 3)}${f.num(f.economy(st.runsConceded, st.ballsBowled), 6)}`);
+        if (st.ballsBowled) bowling.push(`${f.cell(who(id), 13)}${f.num(f.overs(st.ballsBowled), 5)}${f.num(st.runsConceded, 4)}${f.num(st.wickets, 3)}`);
     }
     const fielding = Object.keys(summary.players)
         .filter(id => inn.stats[id].catches || inn.stats[id].drops)
@@ -549,7 +545,7 @@ function statsCard(user, c) {
         .addFields(
             {
                 name: "🏏 Batting", inline: true,
-                value: `Runs **${c.runs}**\nAverage **${avg}**\nStrike rate **${f.strikeRate(c.runs, c.balls)}**\nBest **${c.best ? `${c.best.runs}${c.best.out ? "" : "*"}` : "-"}**\n50s / 100s **${c.fifties} / ${c.hundreds}**\n4s / 6s **${c.fours} / ${c.sixes}**`
+                value: `Runs **${c.runs}**\nAverage **${avg}**\nStrike rate **${f.strikeRate(c.runs, c.balls)}**\nBest **${c.best ? `${c.best.runs}${c.best.out ? "" : "*"}` : "-"}**\n50s / 100s **${c.fifties} / ${c.hundreds}**`
             },
             {
                 name: "🎯 Bowling", inline: true,
@@ -604,7 +600,7 @@ function scoped(lobby, payload) {
 
 module.exports = {
     embed, row, button, tag, name,
-    lobbyCard: l => scoped(l, lobbyCard(l)), tossCard: l => scoped(l, tossCard(l)), matchCard: liveCard, wicketCard, dropGif, milestoneCard, noteCard,
+    lobbyCard: l => scoped(l, lobbyCard(l)), tossCard: l => scoped(l, tossCard(l)), matchCard: liveCard, wicketCard, milestoneCard, noteCard,
     startCard, breakCard: (l,images) => scoped(l, breakCard(l,images)), resultCard: async (l,...args) => scoped(l, await resultCard(l,...args)),
     summarise, scorecard, captainPanel: (l,u) => scoped(l,captainPanel(l,u)), statsCard, leaderboardCard, historyCard
 };

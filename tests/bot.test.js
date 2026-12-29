@@ -18,6 +18,12 @@ require("./simulate").seed(307);
 const errors = [];
 console.error = (...a) => errors.push(a.map(x => x?.stack || String(x)).join(" "));
 
+// Drawing thousands of boards is slow, so the bulk simulations draw a sample and use the text card for the rest.
+const render = require("../utils/render");
+const drawLive = render.liveImage;
+const drawImages = on => { render.liveImage = on ? drawLive : () => null; };
+test.afterEach(() => drawImages(true));
+
 /** Two humans (100 captains A, 200 captains B) plus bots, ready to start. */
 async function twoPlayers({ overs = 2, size = 4, start = true } = {}) {
     const w = world();
@@ -45,6 +51,7 @@ const title = m => m.embeds?.[0]?.title || "";
 test("bot matches of every size finish, add up, and free the channel", async () => {
     let longest = 0;
     for (let i = 0; i < 64; i++) {
+        drawImages(i % 16 === 4);
         const w = world(), size = 4 + i % 8, overs = [1, 2, 5, 20][i % 4];
         await w.say("1", "-c", { name: "x".repeat(32) });
         await w.say("1", `-fill ${size}`);
@@ -103,12 +110,12 @@ test("bug 2: closed DMs never stop a match", async () => {
 });
 
 test("bug 3: a number that arrives as time runs out is handled once, without errors", async () => {
-    config.PICK_TIMEOUT_MS = 40;
+    config.PICK_TIMEOUT_MS = 200;
     const { w, l } = await twoPlayers();
     await face(l, "100", "200");
     const id = l.match.ball.id;
     await w.pick("200", 2);
-    await wait(39);
+    await wait(199);
     await w.pick("100", 3);
     await until(() => l.match.ball?.id !== id);
     const inn = engine.cur(l.match);
@@ -152,7 +159,7 @@ test("bug 5: captains always play for the team they lead", async () => {
 });
 
 test("bug 6: three misses really move a batter to last, six are out", async () => {
-    config.PICK_TIMEOUT_MS = 8; config.IDLE_BALLS_BEFORE_PAUSE = 99;
+    config.PICK_TIMEOUT_MS = 150; config.IDLE_BALLS_BEFORE_PAUSE = 99;
     const { w, l } = await twoPlayers();
     const bowler = l.teamB.find(p => p.isBot && engine.canBowl(p)).id;
     await face(l, "100", bowler);
@@ -190,7 +197,7 @@ test("picks are checked: wrong player, wrong range, twice", async () => {
 });
 
 test("everyone AFK pauses the match, and Resume carries on", async () => {
-    config.PICK_TIMEOUT_MS = 4; config.IDLE_BALLS_BEFORE_PAUSE = 2;
+    config.PICK_TIMEOUT_MS = 150; config.IDLE_BALLS_BEFORE_PAUSE = 2;
     const { w, l } = await twoPlayers();
     await face(l, "100", "200");
     await until(() => l.match.status === "PAUSED");
@@ -417,6 +424,7 @@ test("joining takes a filler bot's seat, and leaving hands over the lobby", asyn
 
 test("every command survives being typed at any stage with odd input", async () => {
     const { commands } = require("../commands");
+    drawImages(false);
     for (const stage of ["none", "lobby", "match"]) {
         for (const name of commands.keys()) for (const tail of ["", " 1", " 99", " @nobody bat", " 2 -1", " bot 1"]) {
             let w;

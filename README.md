@@ -1,4 +1,4 @@
-# Mid Wicket 3.1.1
+# Mid Wicket 3.3.0
 
 Hand cricket for Discord. Each channel hosts its own game. Players pick privately on one live card, captains can plan the innings, and spectators can open the scorecards.
 
@@ -21,15 +21,17 @@ npm start
 
 In a private test channel try **-help**, then **-quick 2 4 normal**. The bot uses text commands with a hyphen prefix. No slash command registration is necessary.
 
-## Live card update
+## The live card
 
-![One over of colour-coded results](samples/over.png)
+![The scoreboard during a chase](samples/live.png)
 
-The card shows only the current over. At the boundary it holds the completed over until the next delivery is scored. Each score appears on a stitched cricket ball. The colours are mint (1), lavender (2), orange (3), cyan (4), pink (5) and gold (6). A white W on red marks a wicket and a white dot on slate marks a scoreless delivery.
+The scoreboard is one image, and every fact keeps its place: score top left, the last two numbers top right, then batters and bowler, then the six balls of the over. Above it is one line saying what to do now. The number buttons stay in place between balls and switch off during the three-second countdown. To change the countdown, set **NEXT_BALL_MS** in config.js. Zero skips it.
 
-The coloured strip works with the included Canvas dependency and Attach Files. No emoji installation is needed. For the smaller inline style, add the eight PNGs in **assets/timeline/** to your Discord application's emoji collection. Use the filenames without .png as their names, then restart the bot. The new names start with **mw_ball_**. If you used the older emoji, the bot displays the new strip until all eight new emoji are available. It reads the set on startup and never uploads emoji automatically. Without graphics or Attach Files, the bot uses the closest available Unicode circles with bold scores. The 5 uses white in this mode.
+Without graphics or Attach Files, the same facts appear as text. For that text version you can add the eight PNGs in **assets/timeline/** to your Discord application's emoji collection, named without .png. Coloured circles are used otherwise.
 
-After a pick, the card shows who is still deciding and the pick deadline. When both picks, any catch and any captain selections have resolved, a three-second countdown precedes the next player-controlled delivery. The number buttons appear with **Pick now**. To adjust the pause, change **NEXT_BALL_MS** in config.js. Zero skips the countdown. The pick timer remains separate.
+![A wicket](samples/wicket.png)
+
+Every wicket posts an image that the bot draws and attaches itself. To add your own GIFs underneath, save them in **assets/gifs/** as **caught.gif**, **keeper.gif** (caught by the keeper) or **bowled.gif**, then restart. They must be files. A tenor.com link opens a web page, so Discord can't show it as an image.
 
 Both captains can use **-toss** or the Toss button. The randomly selected calling captain chooses heads or tails. The winning captain chooses whether to bat or bowl. The host or an administrator still starts the match.
 
@@ -51,7 +53,7 @@ To take another snapshot, run **npm run backup** from the installed project. Cop
 - **-cup create 4** starts a four-person knockout. Others enter with **-cup join**. Use **-cup start** for the draw and first duel. The bracket advances automatically. Use **-cup next** when the next pair is ready.
 - **-analysis**, **-profile**, **-season** and **-history** show the match and career views.
 
-Read [COMMANDS.md](COMMANDS.md) for rules, eligibility, settings and the full command guide. [TESTING.md](TESTING.md) covers offline verification and a live smoke test. See [CHANGELOG.md](CHANGELOG.md) for the release notes. Six generated example graphics are in **samples/**.
+Read [COMMANDS.md](COMMANDS.md) for rules, eligibility, settings and the full command guide. [TESTING.md](TESTING.md) covers offline verification and a live smoke test. See [CHANGELOG.md](CHANGELOG.md) for the release notes. Seven generated example graphics are in **samples/**.
 
 ## Operations
 
@@ -60,5 +62,5 @@ The SQLite file defaults to **database/cricketbot.db**. Store this directory on 
 - A database startup failure stops the bot. Check write access, free space, your Node version and native dependencies. Reinstall on the host using **npm ci**. Avoid copying node_modules across platforms.
 - Match checkpoints include the active phase. The bot gives a restored turn a fresh countdown. If a card cannot be sent, it retries and then pauses. Fix channel permissions and use **-live**. If saving the final result fails, resuming retries the save.
 - Lobby expiry defaults to 15 minutes. An idle match pauses after eight fully missed turns and normally closes after 30 paused minutes. A pending final save is held for retry. Rematch controls expire after six hours. Saved scorecards stay in history.
-- Set **CRICKET_TEXT_ONLY=1** to disable generated graphics. CSV exports still require Attach Files. Optional external catch animations depend on the configured Tenor URLs.
+- Set **CRICKET_TEXT_ONLY=1** to disable generated graphics. CSV exports still require Attach Files.
 - Adjust timers, bot pace, colours, AFK limits and channel repost thresholds in **config.js**. Restart after changing them. Keep team sizes within the supplied 4–11 role tables.

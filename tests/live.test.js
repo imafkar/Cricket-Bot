@@ -84,16 +84,16 @@ test("an over shows one to six outcomes, then resets on the next delivery",async
     const card=normal(views.matchCard(l));
     check(card);
     assert.equal(card.files.length,1);
-    assert.equal(card.files[0].name,"over.png");
-    assert.match(card.files[0].description,/dot/);
+    assert.equal(card.files[0].name,"live.png");
+    assert.match(card.files[0].description,/last over: 1 2 4 0 6 3/);
     assert.deepEqual(card.attachments,[]);
-    const img=render.overImage(inn);
-    assert.equal(img.readUInt32BE(16),640);
-    assert.equal(img,render.overImage(inn));
+    const img=card.files[0].attachment;
+    assert.equal(img.readUInt32BE(16),800);
+    assert.equal(img,normal(views.matchCard(l)).files[0].attachment,"an unchanged board reuses its image");
     engine.applyBall(l,l.match,{bat:2,bowl:3});
     assert.deepEqual(over.current(inn).balls,["2"]);
     assert.equal(over.current(inn).title,"This over");
-    assert.notEqual(render.overImage(inn),img);
+    assert.notEqual(normal(views.matchCard(l)).files[0].attachment,img);
     assert.deepEqual(w.channel.problems,[]);
 });
 test("cricket balls have transparent corners and legible ink at inline size",async()=>{
@@ -130,7 +130,7 @@ test("all eight inline emoji are bundled and incomplete sets fall back cleanly",
     const oldPack=pack.map(e=>({...e,name:e.name.replace("mw_ball_","mw_")}));
     assert.equal(over.useEmojis(oldPack),false);
     assert.ok(over.useEmojis(pack));
-    const p=normal(views.matchCard(l));
+    const p=normal(views.matchCard(l,false));
     check(p);
     assert.equal(p.files,undefined);
     assert.equal(p.embeds[0].description.match(/<:mw_/g).length,6);
@@ -146,25 +146,26 @@ test("pick, countdown and opening are distinct, and stale clicks cannot play the
     const {w,l,inn}=await start();
     const m=l.match, id=m.ball.id;
     const a=await w.pick(inn.striker,4);
-    assert.match(a.replies[0].content,/Waiting for the other pick/);
+    assert.match(a.replies[0].content,/waiting for the other pick/);
     await flow.showCard(l);
-    assert.match(text(w,l),/Waiting for Player80/);
-    assert.doesNotMatch(text(w,l),/Locked in \*\*4/);
+    assert.match(text(w,l),/✅ \*\*Player10.*⏳ \*\*Player80/);
     assert.equal(m.nextAt,null);
     await w.pick(inn.bowler,2);
-    await until(()=>text(w,l)?.includes("Next ball 0.2 in 3s"));
+    await until(()=>text(w,l)?.includes("Next ball in 3"));
     const cardId=l.cardId, deadline=m.nextAt;
     assert.equal(m.ball,null);
     assert.equal(flow.isWaitingFor(l,inn.striker),false);
-    assert.ok(!labels(snapshot(w,l)).some(x=>x.startsWith("pk:")));
+    const keys=()=>snapshot(w,l).components.flatMap(r=>r.components).filter(c=>c.custom_id.startsWith("pk:"));
+    assert.equal(keys().length,7,"the number buttons stay in place");
+    assert.ok(keys().every(c=>c.disabled));
     assert.match(flow.submit(l,inn.striker,1).error,/next ball/);
-    await until(()=>text(w,l).includes("Next ball 0.2 in 2s"));
-    await until(()=>text(w,l).includes("Next ball 0.2 in 1s"));
-    await until(()=>m.ball && text(w,l).includes("Ball 0.2  ·  Pick now"));
+    await until(()=>text(w,l).includes("Next ball in 2"));
+    await until(()=>text(w,l).includes("Next ball in 1"));
+    await until(()=>m.ball && text(w,l).includes("Pick a number"));
     assert.ok(Date.now()>=deadline);
     assert.equal(l.cardId,cardId);
     assert.equal(m.ball.id,id+1);
-    assert.equal(labels(snapshot(w,l)).filter(x=>x.startsWith("pk:")).length,7);
+    assert.equal(keys().filter(c=>!c.disabled).length,7);
     await w.press(inn.striker,"pk:"+id+"B:6");
     assert.equal(m.ball.bat,null);
     assert.deepEqual(w.channel.problems,[]);
@@ -201,7 +202,7 @@ test("timer edits reuse the existing image, and upload refusals still allow pick
     const fallback=()=>views.matchCard(l,false);
     const payload=views.matchCard(l), cache={};
     const send=w.channel.send.bind(w.channel);
-    const file={name:"over.png",id:"9000",url:"https://example.org/over.png"};
+    const file={name:"live.png",id:"9000",url:"https://example.org/live.png"};
     w.channel.send=async p=>({...await send(p),attachments:[file]});
     const message=await discord.liveCard(l,null,payload,cache,fallback);
     const updated=await discord.liveCard(l,message.id,views.matchCard(l),cache,fallback);
@@ -232,4 +233,45 @@ test("closing during the countdown prevents a late turn and a final ball has no 
     await until(()=>g.l.match.status==="DONE" && g.w.channel.all.some(m=>m.files?.[0]?.name==="result.png"));
     assert.equal(g.l.match.nextAt,null);
     assert.equal(g.w.lobby(),undefined);
+});
+
+test("every kind of wicket has its own attached image, and no message links to Tenor",async()=>{
+    const {w,l,inn}=await start();
+    const kinds={Caught:{fielderId:l.teamB[1].id,bowlerId:inn.bowler,how:/Caught by/},Bowled:{fielderId:null,bowlerId:inn.bowler,how:/Bowled by/},Timed:{fielderId:null,bowlerId:null,how:/Timed out/}};
+    for (const k of Object.values(kinds)) {
+        const card=views.wicketCard(l,inn,{batterId:inn.striker,score:18,wicket:1,...k});
+        const p=normal(card);
+        check(p);
+        assert.equal(p.embeds[0].image.url,"attachment://wicket.png");
+        assert.ok(p.files[0].attachment.length>5000);
+        assert.match(p.files[0].description,k.how);
+        assert.match(JSON.stringify(normal(card.fallback)),k.how);
+    }
+    // A real wicket, from the buttons to the channel
+    await w.pick(inn.striker,4); await w.pick(inn.bowler,4);
+    await until(()=>l.match.ball?.phase==="CATCH");
+    const before=normal(views.matchCard(l));
+    assert.match(before.embeds[0].description,/Catch! Pick 1, 2 or 3/);
+    await w.pick(inn.striker,2); await w.pick(l.match.ball.fielderId,2);
+    await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="wicket.png"));
+    assert.doesNotMatch(w.channel.text(),/tenor/i);
+});
+test("a wicket still posts when the channel refuses images",async()=>{
+    const {w,l,inn}=await start();
+    const send=w.channel.send.bind(w.channel);
+    w.channel.send=async p=>{ if(p.files?.length) throw Object.assign(Error("no attach"),{code:50013}); return send(p); };
+    await w.pick(inn.striker,4); await w.pick(inn.bowler,4);
+    await until(()=>l.match.ball?.phase==="CATCH");
+    await w.pick(inn.striker,2); await w.pick(l.match.ball.fielderId,2);
+    await until(()=>/OUT!/.test(w.channel.text()));
+});
+test("no commentary, 4s, 6s or points anywhere players look",async()=>{
+    const {w,l,inn}=await start();
+    await w.pick(inn.striker,6); await w.pick(inn.bowler,1);
+    await until(()=>l.match.nextAt);
+    assert.deepEqual(inn.played,{bat:6,bowl:1,tag:null});
+    for (const cmd of ["-sb","-stats","-help","-records","-lb","-analysis"]) await w.say("10",cmd);
+    const summary=views.summarise(l);
+    const shown=[w.channel.text(),...["1","stats","sum"].map(p=>JSON.stringify(normal(views.scorecard(summary,p,"live",false)))),JSON.stringify(normal(views.matchCard(l,false)))].join(" ");
+    assert.doesNotMatch(shown,/\b4s\b|\b6s\b|sixes|fours|\bpoints\b|\bpts\b|stands|rope|Last ball/i);
 });

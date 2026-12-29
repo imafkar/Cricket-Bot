@@ -2,7 +2,7 @@
 
 All 47 tests passed on Node 24. A clean installation on Node 22.14 passed all 25 targeted checks. The stress run completed 10,000 simulated matches with 415,948 deliveries and 40,365 wickets. Live Discord testing remains outstanding.
 
-The tests check the ball silhouettes and ink at 18 pixels, ignore old emoji sets and exercise both captain entry points, rejection of ordinary players and wrong-side toss answers, the six-ball boundary, native emoji detection, colour fallbacks, private picks, the 3–2–1 countdown, stale clicks, restart during a countdown, catch and captain ordering, attachment reuse, cancellation and the final delivery. They use real timers and a simulated Discord channel. The long-running match simulations disable the countdown to keep games fast.
+The tests check the ball silhouettes and ink at 18 pixels, ignore old emoji sets and exercise both captain entry points, rejection of ordinary players and wrong-side toss answers, the six-ball boundary, native emoji detection, colour fallbacks, wicket images, private picks, the 3–2–1 countdown, stale clicks, restart during a countdown, catch and captain ordering, attachment reuse, cancellation and the final delivery. They use real timers and a simulated Discord channel. The long-running match simulations disable the countdown to keep games fast.
 
 To verify the presentation on a live test server, start a two-player duel and let the visiting captain use **-toss**. Confirm that the first pick stays private, the second player sees the prompt and the next turn opens only after the countdown. In a classic game check a catch, the last ball of an over and the first delivery of the following over. Check both mobile and desktop, with and without Attach Files.
 

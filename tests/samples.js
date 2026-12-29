@@ -19,7 +19,10 @@ async function main() {
     fs.mkdirSync(icons,{recursive:true});
     for (const m of over.marks)
         fs.writeFileSync(path.join(icons,over.emojiName(m)+".png"),render.emojiImage(m));
-    save("over",render.overImage({over:{marks:[]},lastOver:{marks:["1","2","4","W","6","3"],runs:16}}));
+    save("live",render.liveImage({label:"2ND INNINGS",side:"B",team:"Southern Stars",score:"18/1",overs:"1.2",of:2,need:"NEED 12 FROM 4 BALLS",
+        played:{bat:4,bowl:2,tag:null},catching:null,over:{title:"THIS OVER",marks:["0","4"],total:"4 runs"},
+        rows:[{tag:"BAT",on:true,name:"Sam Walker",big:"11",small:"off 5"},{tag:"",name:"Hugo Lim",big:"7",small:"off 2"},{tag:"BOWL",name:"Max Bell",big:"0-4",small:"0.2 ov"}]},{}));
+    save("wicket",render.wicketImage({kind:"CAUGHT",how:"Caught by Kai Ellis",name:"Sam Walker",runs:18,balls:6,team:"Southern Stars",side:"B",score:"18/1"}));
     save("result",render.resultImage(s));
     save("innings",render.inningsImage(s,0));
     save("stats",render.statsImage(s));

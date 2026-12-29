@@ -60,7 +60,7 @@ function createInnings(lobby, number, batting) {
             nextBatter: null, nextBowler: null,
             afkBat: {}, afkBowl: {},
             missedChoices: { A: 0, B: 0 },
-            last: null, lastOver: null, gif: null
+            played: null, note: null, lastOver: null
         }
     };
 }
@@ -249,6 +249,9 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
         milestones: [], overEnd: null, inningsEnd: false, incoming: null, newBowler: null,
         named: hasNominee(inn) // did the captains choose ahead of time?
     };
+
+    inn.played = { bat, bowl, tag: out ? "OUT" : catchResult ? "DROPPED" : null };
+    inn.note = null;
 
     (match.picks[batterId] ||= []).push(bat);
     (match.picks[bowlerId] ||= []).push(bowl);

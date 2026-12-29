@@ -30,7 +30,6 @@ const LEADERBOARDS = {
     runs: { label: "Most runs", value: "SUM(runs)", format: v => `${v} runs` },
     wickets: { label: "Most wickets", value: "SUM(wickets)", format: v => `${v} wkts` },
     wins: { label: "Most wins", value: "SUM(outcome = 'W')", format: v => `${v} wins` },
-    sixes: { label: "Most sixes", value: "SUM(sixes)", format: v => `${v} sixes` },
     catches: { label: "Most catches", value: "SUM(catches)", format: v => `${v} catches` },
     potm: { label: "Player of the match awards", value: "SUM(potm)", format: v => `${v} awards` },
     average: { label: "Best batting average", value: "SUM(runs) * 1.0 / SUM(out)", having: "SUM(out) >= 3", format: v => v.toFixed(1), note: "Needs 3 dismissals" },

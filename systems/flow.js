@@ -6,7 +6,6 @@ const bots = require("./bots");
 const store = require("./lobbies");
 const discord = require("./discord");
 const views = require("../utils/views");
-const say = require("../utils/commentary");
 const { findPlayer, allPlayers, isAuto, teamName, other, sideOf, captainOf } = require("./players");
 const { safe, relative } = require("../utils/format");
 
@@ -39,6 +38,11 @@ function after(lobby, ms, step) {
     const r = rt(lobby);
     clearTimeout(r.timer);
     r.timer = setTimeout(() => guard(lobby, step), ms);
+}
+
+/** Post a card. If the channel won't take its image, post the same thing as text. */
+async function announce(lobby, { fallback, ...payload }) {
+    if (!await discord.post(lobby, payload) && fallback) await discord.post(lobby, fallback);
 }
 
 // ------------------------------------
@@ -335,27 +339,12 @@ async function finishBall(lobby, ball, catchResult) {
     clearTimers(lobby);
     const event = engine.applyBall(lobby, match, { bat: ball.bat, bowl: ball.bowl, catchResult });
 
-    const bat = `**${views.name(lobby, event.batterId)}**`, bowl = `**${views.name(lobby, event.bowlerId)}**`;
-    const missed = catchResult && !catchResult.caught;
-    const line = event.wicket ? say.wicket(event.wicket.how, bat, bowl)
-        : missed ? say.drop(bat, bowl)
-        : say.runs(event.runs, bat, bowl);
-    const picks = catchResult?.fielderId && ball.cBat !== null && ball.cField !== null
-        ? `Both played ${ball.bat}. Catch: batter ${ball.cBat}, fielder ${ball.cField}`
-        : `Bat ${ball.bat}  ·  Ball ${ball.bowl}`;
-    const left = match.maxOvers * 6 - inn.balls;
-    const need = match.target - inn.score;
-    const pressure = !event.inningsEnd && match.target && left <= 6
-        ? (left === 1 ? " Final ball! " : " ") + need + " needed off " + left + "." : "";
-    inn.last = `${line}${pressure}\n-# ${picks}`;
-
     const wanted = [];
     if (event.incoming && !event.named.batter) wanted.push({ kind: "batter", replaces: event.incoming });
     if (event.newBowler && !event.named.bowler) wanted.push({ kind: "bowler" });
 
     const posts = [];
-    if (event.wicket) posts.push(views.wicketCard(lobby, inn, event.wicket, event.named.batter ? event.incoming : null, line));
-    inn.gif = event.dropped ? views.dropGif(lobby, event.dropped.fielderId) : null;
+    if (event.wicket) posts.push(views.wicketCard(lobby, inn, event.wicket));
     for (const m of event.milestones) posts.push(views.milestoneCard(lobby, inn, m));
     await wrapUp(lobby, { posts, wanted, inningsEnd: event.inningsEnd });
 }
@@ -372,7 +361,7 @@ async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) 
     store.save(lobby);
 
     if (stage) await retireCard(lobby);
-    for (const payload of posts) await discord.post(lobby, payload);
+    for (const payload of posts) await announce(lobby, payload);
     if (!live(lobby)) return;
     if (stage === "CHASE") {
         const card = views.breakCard(lobby);
@@ -421,14 +410,13 @@ async function timeUp(lobby, ball) {
 
     const inn = engine.cur(match);
     const result = engine.applyAfk(lobby, match, missed);
-    inn.gif = null;
-    inn.last = `⌛ ${result.notes.map(n => safe(n.text, 200)).join("\n")}\n-# The ball will be bowled again`;
+    inn.note = result.notes.map(n => safe(n.text, 200)).join("\n");
     const posts = [];
-    if (result.wicket) posts.push(views.wicketCard(lobby, inn, result.wicket, result.incoming, "⌛ Took too long to face up."));
+    if (result.wicket) posts.push(views.wicketCard(lobby, inn, result.wicket));
     const serious = result.notes.filter(n => n.kind === "RETIRED" || n.kind === "REPLACED");
     if (serious.length) posts.push(views.noteCard(serious));
     if (match.idle >= config.IDLE_BALLS_BEFORE_PAUSE && !result.inningsEnd) {
-        for (const payload of posts) await discord.post(lobby, payload);
+        for (const payload of posts) await announce(lobby, payload);
         return pause(lobby);
     }
     await wrapUp(lobby, { posts, inningsEnd: result.inningsEnd, fresh: result.changed });
@@ -618,7 +606,7 @@ async function finish(lobby, { posts = [] } = {}) {
     await retireCard(lobby);
     await discord.remove(lobby, lobby.messageId);
     lobby.messageId = null;
-    for (const payload of posts) await discord.post(lobby, payload);
+    for (const payload of posts) await announce(lobby, payload);
     const avatar = await avatarOf(findPlayer(lobby, summary.potm?.id));
     if (lobby.match !== match) return;
     const sent = await discord.post(lobby, await views.resultCard(lobby, summary, { matchId, avatar }));

@@ -65,7 +65,7 @@ BOWL players can bat with 0 to 4 only. You get 30 seconds to pick.`
 \`-auto\`  let a bot play for you, and again to take over
 \`-auto @player\`  the host can do it for someone who left
 
-The next human turn counts down on this card. Pick when the number buttons reappear. Catch and captain choices finish first.
+Pick when the number buttons light up.
 
 **Captains**
 Before the toss use **-order 1 2 3 4** for batting and **-rotation 7 8** for bowling. Use your side’s roster numbers. Use **auto** to reset either plan.

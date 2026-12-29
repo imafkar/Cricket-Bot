@@ -1,4 +1,3 @@
-const { relative } = require("../utils/format");
 const { attachments } = require("../systems/permissions");
 // Every button and menu. Ids look like "group:value", and nothing is kept in memory,
 // so buttons keep working after a restart.
@@ -60,12 +59,8 @@ const groups = {
         if (ball && key !== `${ball.id}${ball.phase[0]}`) return i.deferUpdate();
         const result = flow.submit(lobby, user.id, Number(n));
         if (result.error) return whisper(i, result.error);
-        const match = lobby.match;
-        const stillWaiting = ball === match.ball && !ball.locked && key.endsWith(ball.phase[0]);
-        const note = stillWaiting ? "Waiting for the other pick · closes " + relative(ball.deadline)
-            : match.result ? "Match complete." : match.ball?.phase === "CATCH" ? "Catch chance! Check the live card."
-            : "Watch the live card for the next turn.";
-        await whisper(i, "🔒 Locked in **" + n + "**. " + note);
+        const stillWaiting = ball === lobby.match.ball && !ball.locked && key.endsWith(ball.phase[0]);
+        await whisper(i, "🔒 **" + n + "**" + (stillWaiting ? "  ·  waiting for the other pick" : ""));
         // Keep ephemeral receipts from covering the next set of buttons.
         if (i.deleteReply) setTimeout(()=>i.deleteReply().catch(()=>{}),2200).unref();
     },

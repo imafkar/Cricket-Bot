@@ -72,12 +72,12 @@ const handlers = {
         const source = playing(lobby) ? lobby : store.finished.get(message.channel.id);
         if (!source?.match) return notice(message, "There's no match to export yet.");
         const quote = v => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-        const header = "DiscordUserID,Name,Runs,BallsFaced,StrikeRate,Fours,Sixes,BowlingOvers,LegalBallsBowled,RunsConceded,Wickets,Economy,Catches,DroppedCatches";
+        const header = "DiscordUserID,Name,Runs,BallsFaced,StrikeRate,BowlingOvers,LegalBallsBowled,RunsConceded,Wickets,Economy,Catches,DroppedCatches";
         const lines = allPlayers(source).map(p => {
             const st = engine.totalsFor(source.match.innings, p.id);
             // A leading = + - or @ would be read as a formula by spreadsheet apps.
             const name = plain(p.name, 40).replace(/^([=+\-@])/, "'$1");
-            return [p.id, quote(name), st.runs, st.balls, st.balls ? (st.runs * 100 / st.balls).toFixed(2) : 0, st.fours, st.sixes,
+            return [p.id, quote(name), st.runs, st.balls, st.balls ? (st.runs * 100 / st.balls).toFixed(2) : 0,
                 overs(st.ballsBowled), st.ballsBowled, st.runsConceded, st.wickets,
                 st.ballsBowled ? (st.runsConceded * 6 / st.ballsBowled).toFixed(2) : 0, st.catches, st.drops].join(",");
         });

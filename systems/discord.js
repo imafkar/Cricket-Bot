@@ -37,7 +37,7 @@ async function liveCard(lobby, id, payload, cache, fallback) {
         }
         try {
             const message = await deliver({ ...payload, attachments:[] });
-            const file = message.attachments?.find?.(a => a.name === "over.png");
+            const file = message.attachments?.find?.(a => a.name === "live.png");
             cache.strip = file?.url ? { messageId:message.id, data, id:file.id, url:file.url } : null;
             return message;
         } catch (error) {

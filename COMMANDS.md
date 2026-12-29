@@ -2,7 +2,7 @@
 
 ## A delivery
 
-Pick a number on the match card. A short private confirmation shows your pick and clears automatically. The card names the player still choosing. Once the previous delivery and any captain decisions are settled, the card counts down 3, 2, 1 before the next human turn. Wait for **Pick now** and the number buttons. The public view shows who has picked and reveals the numbers when the delivery is settled. A different pick from the bowler scores the batter's number of runs. A matching pick bowls an all-rounder or bowler. A batter or keeper instead gets a catch chance. The batter and selected fielder each pick 1–3. Equal picks mean out. A dropped catch is a dot ball.
+Pick a number on the match card. A short private confirmation shows your pick and clears automatically. The card shows who has picked. Once the previous delivery and any captain decisions are settled, the card counts down 3, 2, 1 before the next human turn, and then the number buttons switch on. The public view shows who has picked and reveals the numbers when the delivery is settled. A different pick from the bowler scores the batter's number of runs. A matching pick bowls an all-rounder or bowler. A batter or keeper instead gets a catch chance. The batter and selected fielder each pick 1–3. Equal picks mean out. A dropped catch is a dot ball.
 
 | Role | Batting range | Can bowl | Matching picks |
 |---|---|---|---|
@@ -73,13 +73,13 @@ A host enters automatically with **-cup create 4** or **-cup create 8**. Players
 |---|---|
 | `-stats`, `-profile @player` | Career, recent results, current win streak and badges |
 | `-profile ranked`, `-profile practice` | Filter by the player's eligibility. A mention also works |
-| `-lb [metric]` | Top ten by runs, wickets, wins, sixes, catches, potm, average, strike or economy |
+| `-lb [metric]` | Top ten by runs, wickets, wins, catches, potm, average, strike or economy |
 | `-season [year]` | Server rating table for the UTC calendar year |
 | `-h2h @opponent` | Ranked head-to-head results on opposite sides |
-| `-records` | Server leaders in six counting categories |
+| `-records` | Server leaders in five counting categories |
 | `-history` | Ten most recent results and their saved scorecards |
 
-Ranked play requires at least one human on each side who never used autopilot. Individual autopilot users and first-innings forfeits are excluded from ranked figures. Practice rows still contribute to all-games profiles. Player of the Match scores one point per run, 20 per wicket and 10 per catch. The winning team wins a points tie, then fewer runs conceded breaks a remaining tie.
+Ranked play requires at least one human on each side who never used autopilot. Individual autopilot users and first-innings forfeits are excluded from ranked figures. Practice rows still contribute to all-games profiles. The bot picks the Player of the Match by weighing a wicket as 20 runs and a catch as 10. If players are level, the winning team goes first, then fewer runs conceded. This score is never shown.
 
 Season ratings start at 1,000. Winners gain and losers lose a rounded Elo adjustment with K = 24 using the two teams' average ratings. Ties leave ratings unchanged. Rankings are recalculated from recorded eligible games, so a later tie-break is included. Batting average needs three dismissals for the leaderboard, strike rate requires 30 balls faced, and economy requires 30 balls bowled.
 

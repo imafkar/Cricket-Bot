@@ -2,7 +2,7 @@
 // library isn't installed, and the same information is then shown as text.
 const path = require("node:path");
 const f = require("./format");
-const { totalsFor, pointsFor } = require("../systems/engine");
+const { totalsFor } = require("../systems/engine");
 
 let canvas = null;
 try {
@@ -23,8 +23,10 @@ const W = 880, PAD = 36, IN = 24, INNER = W - PAD * 2;
 const INK = { bg: "#081823", panel: "#102634", raised: "#193747", line: "#2B4756", text: "#F2FAFE", soft: "#A6C0CD", A: "#4AB7FF", B: "#FFAC59", gold: "#88F4BB" };
 const FALLBACK = '"Segoe UI", "Noto Sans", "Noto Sans CJK SC", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
-function page(height, width = W) {
+function page(height, width = W, plain = false) {
     const cv = canvas.createCanvas(width, Math.ceil(height)), g = cv.getContext("2d");
+    if (plain) { g.fillStyle = INK.bg; g.fillRect(0, 0, width, height); }
+    else {
     const wash = g.createLinearGradient(0,0,W,260);
     wash.addColorStop(0,"#0D2F38");
     wash.addColorStop(1,INK.bg);
@@ -36,6 +38,7 @@ function page(height, width = W) {
         g.fillStyle = "rgba(136,244,187,0.055)";
         const x = W - 240 + i*32;
         g.beginPath(); g.moveTo(x,0); g.lineTo(x+13,0); g.lineTo(x-65,130); g.lineTo(x-78,130); g.fill();
+    }
     }
     const p = {
         g,
@@ -66,26 +69,6 @@ function page(height, width = W) {
         }
     };
     return p;
-}
-
-/** Split items into lines no wider than `max`. */
-function wrap(items, max, size, gap = 28) {
-    const p = page(1), lines = [];
-    let line = [], used = 0;
-    for (const item of items) {
-        const w = p.width(item, "MW Body", size);
-        if (line.length && used + gap + w > max) { lines.push(line); line = []; used = 0; }
-        used += (line.length ? gap : 0) + w;
-        line.push({ item, w });
-    }
-    if (line.length) lines.push(line);
-    return lines;
-}
-function drawLines(p, lines, x, y, size, step, gap = 28) {
-    lines.forEach((line, n) => {
-        let at = x;
-        for (const { item, w } of line) { p.text(item, at, y + n * step, { size, color: INK.text }); at += w + gap; }
-    });
 }
 
 const whoIn = summary => id => summary.players[id]?.name || "Unknown";
@@ -149,31 +132,151 @@ function emojiImage(mark) {
     return canvas && badge(mark).toBuffer("image/png");
 }
 
-const overCache = new WeakMap();
-function overImage(inn) {
-    const row = timeline.current(inn);
-    if (!canvas || !row) return null;
-    const key = timeline.alt(row);
-    const hit = overCache.get(inn);
+// ------------------------------------
+// LIVE SCOREBOARD
+// Every fact has one fixed place: the score top left, the last two numbers top right,
+// then batters and bowler in the same three columns, then six balls.
+// ------------------------------------
+
+const boards = new WeakMap(); // the same picture is reused until something on it changes
+
+function liveImage(b, inn) {
+    if (!canvas) return null;
+    const key = JSON.stringify(b), hit = boards.get(inn);
     if (hit?.key === key) return hit.png;
-    const p = page(84,640);
-    p.g.fillStyle = INK.panel;
-    p.g.fillRect(0,0,640,84);
-    p.label(row.title.toUpperCase(),18,53,{size:30,color:INK.gold});
-    row.balls.forEach((mark,i)=>{
-        p.g.drawImage(badge(mark,58),146 + 65*i,13);
+
+    const w = 800, L = 36, R = w - 36, team = INK[b.side], alert = "#FFCF35";
+    const band = b.catching ? "CATCH CHANCE" : b.need;
+    const top = 306, rowH = 72, rowsY = top + (band ? 98 : 0), overY = rowsY + b.rows.length * rowH + 20;
+    const p = page(overY + 122, w, true), { g } = p;
+
+    // Team, overs, score
+    p.box(L, 36, 26, 26, team, 6);
+    p.text(b.team, L + 42, 63, { font: "MW Score", size: 44, min: 30, max: 450 });
+    p.label(b.label, R, 61, { size: 32, align: "right" });
+    const scoreW = p.text(b.score, L - 4, 228, { font: "MW Score", size: 178, max: 470 });
+    p.text(`${b.overs} / ${b.of} overs`, L, 282, { font: "MW Strong", size: 36, color: INK.soft });
+
+    // What each side played last ball
+    if (b.played) {
+        const { bat, bowl, tag } = b.played, box = 118, gap = 18, x2 = R - box, x1 = x2 - gap - box;
+        const edge = tag === "OUT" ? "#FF5A5F" : tag ? alert : null;
+        [[x1, "BAT", bat], [x2, "BOWL", bowl]].forEach(([x, name, n]) => {
+            if (edge) p.box(x - 5, 119, box + 10, box + 10, edge, 21);
+            p.box(x, 124, box, box, INK.raised, 16);
+            p.text(n, x + box / 2, 215, { font: "MW Score", size: 92, align: "center" });
+            p.label(name, x + box / 2, 111, { size: 28, align: "center" });
+        });
+        const text = tag || (b.played.bat ? `+${b.played.bat}` : "NO RUN");
+        p.text(text, (x1 + R) / 2, 284, { font: "MW Score", size: 40, align: "center", color: edge || INK.text });
+    }
+
+    // The one thing that matters most right now
+    if (band) {
+        p.box(L, top, R - L, 78, b.catching ? alert : team, 14);
+        p.text(band, w / 2, top + 57, { font: "MW Score", size: 50, align: "center", color: "#071C2B", max: R - L - 40, min: 34 });
+    }
+
+    // Batters and bowler
+    const rows = b.catching ? [b.rows[0], { tag: "FIELD", name: b.catching, big: "", small: "" }, ...b.rows.slice(1).filter(x => x.tag === "BOWL")].slice(0, b.rows.length) : b.rows;
+    rows.forEach((row, i) => {
+        const y = rowsY + i * rowH, strong = Boolean(row.tag), ink = strong ? INK.text : INK.soft;
+        if (row.on) p.box(L, y + 3, R - L, rowH - 6, INK.raised, 12);
+        p.label(row.tag, L + 20, y + 49, { size: 32, color: row.tag === "BOWL" ? INK.soft : row.tag === "FIELD" ? alert : team });
+        p.text(row.name, L + 124, y + 50, { font: strong ? "MW Strong" : "MW Body", size: 40, min: 30, max: 340, color: row.open ? alert : ink });
+        p.text(row.big, R - 138, y + 53, { font: "MW Score", size: 50, align: "right", color: ink });
+        p.text(row.small, R - 20, y + 50, { size: 32, align: "right", color: INK.soft });
     });
-    p.label(row.total.toUpperCase(),622,53,{size:29,align:"right",color:INK.text});
-    const png=p.done();
-    overCache.set(inn,{key,png});
+
+    // Six balls, always in the same six places
+    p.rule(L, overY, R - L);
+    for (let i = 0; i < 6; i++) {
+        const cx = L + 38 + i * 88, cy = overY + 62, mark = b.over.marks[i];
+        if (mark !== undefined) g.drawImage(badge(mark, 76), cx - 38, cy - 38);
+        else { g.strokeStyle = INK.line; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 34, 0, Math.PI * 2); g.stroke(); }
+    }
+    p.label(b.over.title, R, overY + 48, { size: 28, align: "right" });
+    p.text(b.over.total || "0 runs", R, overY + 92, { font: "MW Strong", size: 36, align: "right" });
+
+    const png = p.done();
+    boards.set(inn, { key, png });
     return png;
 }
 
+// ------------------------------------
+// WICKET
+// ------------------------------------
+
+function wicketImage(w) {
+    if (!canvas) return null;
+    const p = page(420, 800, true), { g } = p, red = "#C8202F", white = "#FFFFFF";
+    g.fillStyle = red;
+    g.fillRect(0, 0, 800, 330);
+
+    // Picture on the right
+    g.save();
+    g.beginPath(); g.rect(480, 0, 320, 330); g.clip();
+    // A white cricket ball: one straight seam with a row of stitches either side
+    const ball = (x, y, r) => {
+        g.save(); g.translate(x, y); g.rotate(0.5);
+        g.fillStyle = "#FFF6E6"; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.clip();
+        g.strokeStyle = "#15323F"; g.lineWidth = r * 0.09;
+        g.beginPath(); g.moveTo(0, -r); g.lineTo(0, r); g.stroke();
+        g.setLineDash([r * 0.13, r * 0.13]);
+        for (const dx of [-0.2, 0.2]) { g.beginPath(); g.moveTo(dx * r, -r); g.lineTo(dx * r, r); g.stroke(); }
+        g.restore();
+    };
+    const streaks = (x, y, angle) => {
+        g.save(); g.translate(x, y); g.rotate(angle); g.fillStyle = "rgba(255,255,255,0.35)";
+        [[-20, 90], [0, 130], [20, 80]].forEach(([dy, len]) => { g.beginPath(); g.roundRect(-len - 44, dy - 4, len, 8, 4); g.fill(); });
+        g.restore();
+    };
+    if (w.kind === "BOWLED") {
+        const stick = (x, y, angle, len, thick) => { g.save(); g.translate(x, y); g.rotate(angle); g.fillStyle = white; g.beginPath(); g.roundRect(-thick / 2, -len, thick, len, thick / 2); g.fill(); g.restore(); };
+        stick(580, 330, -0.36, 190, 20);
+        stick(640, 336, 0.05, 200, 20);
+        stick(700, 330, 0.42, 190, 20);
+        stick(560, 96, 1.1, 58, 12);
+        stick(716, 74, -0.8, 58, 12);
+        streaks(628, 118, 0.5);
+        ball(634, 122, 30);
+    } else if (w.kind === "CAUGHT") {
+        // Two cupped hands under the ball
+        g.fillStyle = white;
+        for (const side of [-1, 1]) {
+            g.save(); g.translate(640, 0); g.scale(side, 1);
+            g.beginPath(); g.moveTo(6, 262);
+            g.bezierCurveTo(60, 262, 88, 226, 96, 176);
+            g.bezierCurveTo(100, 150, 134, 154, 130, 184);
+            g.bezierCurveTo(124, 244, 104, 286, 74, 306); g.lineTo(74, 340); g.lineTo(6, 340); g.closePath(); g.fill();
+            g.restore();
+        }
+        g.fillStyle = red; g.fillRect(637, 262, 6, 78);
+        streaks(640, 172, Math.PI / 2);
+        ball(640, 190, 46);
+    } else {
+        g.strokeStyle = white; g.lineWidth = 18; g.lineCap = "round";
+        g.beginPath(); g.arc(640, 170, 98, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.moveTo(640, 108); g.lineTo(640, 170); g.lineTo(684, 196); g.stroke();
+    }
+    g.restore();
+
+    p.text("OUT!", 32, 168, { font: "MW Score", size: 176, color: white });
+    p.text(w.name, 36, 238, { font: "MW Score", size: 58, min: 36, max: 440, color: white });
+    const runs = p.text(w.runs, 36, 304, { font: "MW Score", size: 58, color: white });
+    p.text(`off ${w.balls}`, 36 + runs + 14, 304, { font: "MW Strong", size: 38, color: white });
+
+    p.text(w.how, 36, 389, { font: "MW Strong", size: 38, min: 26, max: 470 });
+    const sw = p.text(w.score, 764, 393, { font: "MW Score", size: 54, align: "right" });
+    p.box(764 - sw - 42, 359, 24, 24, INK[w.side], 6);
+    return p.done();
+}
+
 // Full match summary and run chart.
-function resultImage(summary) {
+function resultImage(summary, { chart = false } = {}) {
     if (!canvas) return null;
     const top = 140, ph = 404, cy = top + ph + 20, ch = 286;
-    const p = page(cy + ch + PAD), { g } = p, who = whoIn(summary);
+    const p = page(chart ? cy + ch + PAD : top + ph + PAD), { g } = p, who = whoIn(summary);
 
     p.label(`${summary.superOver ? "SUPER OVER" : `${summary.live ? "LIVE" : "FULL TIME"}  /  ${f.plural(summary.overs, "over").toUpperCase()}`}`, PAD, 58, { size: 26 });
     p.label("MID WICKET", PAD + INNER,58,{align:"right",color:INK.gold,size:26});
@@ -183,26 +286,23 @@ function resultImage(summary) {
     summary.innings.slice(0, 2).forEach((inn, i) => {
         const x = PAD + i * (pw + 20);
         p.box(x, top, pw, ph, INK.panel);
-        p.box(x + IN, top + 27, 16, 16, INK[inn.batting], 4);
-        p.text(summary.teams[inn.batting], x + 50, top + 44, { font: "MW Strong", size: 28, min: 21, max: pw - 74 });
-        p.text(`${inn.score}/${inn.wickets}`, x + IN, top + 108, { font: "MW Score", size: 66 });
-        p.text(`${f.overs(inn.balls)} overs`, x + pw - IN, top + 106, { color: INK.soft, align: "right" });
-        p.rule(x + IN, top + 126, pw - IN * 2);
+        p.box(x + IN, top + 26, 20, 20, INK[inn.batting], 5);
+        p.text(summary.teams[inn.batting], x + 56, top + 47, { font: "MW Strong", size: 32, min: 22, max: pw - 80 });
+        p.text(`${inn.score}/${inn.wickets}`, x + IN - 2, top + 146, { font: "MW Score", size: 100 });
+        p.text(`${f.overs(inn.balls)} ov`, x + pw - IN, top + 144, { size: 28, color: INK.soft, align: "right" });
 
-        const bats = [...inn.batted].sort((a, b) => inn.stats[b].runs - inn.stats[a].runs || inn.stats[a].balls - inn.stats[b].balls).slice(0, 3);
+        const bats = [...inn.batted].sort((a, b) => inn.stats[b].runs - inn.stats[a].runs || inn.stats[a].balls - inn.stats[b].balls).slice(0, 2);
         const bowls = inn.bowlers.filter(id => inn.stats[id].ballsBowled)
-            .sort((a, b) => inn.stats[b].wickets - inn.stats[a].wickets || inn.stats[a].runsConceded - inn.stats[b].runsConceded).slice(0, 3);
-        const list = (label, ids, y, main, extra) => {
-            p.label(label, x + IN, y);
+            .sort((a, b) => inn.stats[b].wickets - inn.stats[a].wickets || inn.stats[a].runsConceded - inn.stats[b].runsConceded).slice(0, 2);
+        const list = (ids, y, value) => {
+            p.rule(x + IN, y, pw - IN * 2);
             ids.forEach((id, n) => {
-                const line = y + 32 + n * 31;
-                p.text(who(id), x + IN, line, { size: 25, max: pw - 192 });
-                p.text(main(inn.stats[id]), x + pw - 88, line, { font: "MW Strong", size: 25, align: "right" });
-                p.text(extra(inn.stats[id]), x + pw - IN, line, { size: 20, color: INK.soft, align: "right" });
+                p.text(who(id), x + IN, y + 42 + n * 44, { size: 30, min: 24, max: pw - 170 });
+                p.text(value(inn.stats[id]), x + pw - IN, y + 43 + n * 44, { font: "MW Score", size: 36, align: "right" });
             });
         };
-        list("BATTING", bats, top + 158, st => `${st.runs}${st.out ? "" : "*"}`, st => `${st.balls} b`);
-        list("BOWLING", bowls, top + 288, st => `${st.wickets}-${st.runsConceded}`, st => `${f.overs(st.ballsBowled)} ov`);
+        list(bats, top + 176, st => `${st.runs}${st.out ? "" : "*"}`);
+        list(bowls, top + 290, st => `${st.wickets}-${st.runsConceded}`);
     });
 
     if (summary.innings.length === 1) {
@@ -220,6 +320,7 @@ function resultImage(summary) {
             p.text(v,x+pw-IN,y+50,{align:"right",font:"MW Score",size:36});
         });
     }
+    if (!chart) return p.done();
     // Runs over time, one line per team
     p.box(PAD, cy, INNER, ch, INK.panel);
     p.label("TOTAL RUNS BY OVER", PAD + IN, cy + 38);
@@ -269,120 +370,56 @@ function inningsImage(summary, index) {
     if (!canvas) return null;
     const inn = summary.innings[index], who = whoIn(summary), color = INK[inn.batting];
     const current = summary.live && index === summary.innings.length - 1;
-    const atCrease = id => current && (id === inn.striker || id === inn.nonStriker);
-    const waiting = inn.order.filter(id => !inn.batted.includes(id));
     const bowlers = inn.bowlers.filter(id => inn.stats[id].ballsBowled);
-    const x = PAD + IN, right = PAD + INNER - IN, wide = INNER - IN * 2;
-
-    const waitLines = waiting.length ? wrap(waiting.map(id => f.clip(who(id), 22)), wide, 22) : [];
-    const fowLines = inn.fow.length ? wrap(inn.fow.map(w => `${w.score}/${w.wicket}  ${f.clip(who(w.batterId), 16)} (${w.over})`), wide, 22) : [];
-    const h = {
-        head: 158,
-        bat: 58 + inn.batted.length * 58 + (waitLines.length ? 48 + waitLines.length * 32 : 0) + 14,
-        bowl: 58 + Math.max(1, bowlers.length) * 42 + 14,
-        chart: 246,
-        fow: fowLines.length ? 58 + fowLines.length * 34 + 8 : 0
-    };
-    const gap = 18;
-    const p = page(78 + h.head + gap + h.bat + gap + h.bowl + gap + h.chart + (h.fow ? gap + h.fow : 0) + PAD), { g } = p;
-    const title = summary.superOver ? "SUPER OVER" : `${index === 0 ? "FIRST" : "SECOND"} INNINGS`;
-    p.label(`${summary.mode === "chase" ? "CHASE CHALLENGE" : title}  /  ${f.plural(summary.overs, "over").toUpperCase()}`, PAD, 56, { size: 26 });
-    if (current) p.label("LIVE", PAD + INNER, 56, { size: 26, color: INK.gold, align: "right" });
+    const x = PAD + IN, right = PAD + INNER - IN, wide = INNER - IN * 2, gap = 18, head = 176;
+    const batRow = 78, bowlRow = 60;
+    const batH = 70 + inn.batted.length * batRow + 10, bowlH = 70 + Math.max(1, bowlers.length) * bowlRow + 10;
+    const p = page(78 + head + gap + batH + gap + bowlH + PAD);
+    const title = summary.superOver ? "SUPER OVER" : summary.mode === "chase" ? "CHASE" : `${index === 0 ? "FIRST" : "SECOND"} INNINGS`;
+    p.label(title, PAD, 58, { size: 32 });
+    if (current) p.label("LIVE", PAD + INNER, 58, { size: 32, color: INK.gold, align: "right" });
     let y = 78;
 
-    // Score
-    p.box(PAD, y, INNER, h.head, INK.panel);
-    const score = `${inn.score}/${inn.wickets}`, scoreW = p.width(score, "MW Score", 104);
-    p.text(score, right, y + 114, { font: "MW Score", size: 104, align: "right" });
-    p.box(x, y + 36, 20, 20, color, 5);
-    p.text(summary.teams[inn.batting], x + 34, y + 58, { font: "MW Score", size: 42, min: 28, max: wide - scoreW - 60 });
-    p.text(`${f.overs(inn.balls)} overs`, x, y + 98, { font: "MW Strong", size: 26 });
-    const need = summary.target - inn.score;
-    const note = inn.number === 2 && summary.target
-        ? (need > 0 ? `Target ${summary.target}, ${current ? `${need} needed` : `${need} short`}` : `Chased down ${summary.target}`)
-        : `Run rate ${f.economy(inn.score, inn.balls)}`;
-    const best = [...inn.fow.map(w=>w.partnership),inn.partnership].filter(Boolean).sort((a,b)=>b.runs-a.runs)[0];
-    const extra = !inn.solo && best ? "   /   Best stand " + best.runs + " (" + best.balls + ")" : "";
-    p.text(note + extra, x, y + 130, { size: 23, min:18, max:wide-scoreW-12,color: INK.soft });
-    y += h.head + gap;
+    p.box(PAD, y, INNER, head, INK.panel);
+    const score = `${inn.score}/${inn.wickets}`, scoreW = p.width(score, "MW Score", 132);
+    p.text(score, right, y + 136, { font: "MW Score", size: 132, align: "right" });
+    p.box(x, y + 42, 26, 26, color, 6);
+    p.text(summary.teams[inn.batting], x + 42, y + 72, { font: "MW Score", size: 48, min: 30, max: wide - scoreW - 66 });
+    p.text(`${f.overs(inn.balls)} / ${summary.overs} overs`, x, y + 132, { font: "MW Strong", size: 34, color: INK.soft });
+    y += head + gap;
 
-    // Batting
-    const col = [right - 292, right - 224, right - 160, right - 96, right];
-    p.box(PAD, y, INNER, h.bat, INK.panel);
-    p.label("BATTING", x, y + 38);
-    ["R", "B", "4s", "6s", "SR"].forEach((t, i) => p.label(t, col[i], y + 38, { align: "right" }));
-    let row = y + 54;
+    const c1 = right - 120, c2 = right;
+    p.box(PAD, y, INNER, batH, INK.panel);
+    p.label("BATTING", x, y + 48, { size: 30, color });
+    p.label("RUNS", c1, y + 48, { size: 28, align: "right" });
+    p.label("BALLS", c2, y + 48, { size: 28, align: "right" });
+    let row = y + 70;
     for (const id of inn.batted) {
-        const st = inn.stats[id], live = atCrease(id);
+        const st = inn.stats[id], here = current && (id === inn.striker || id === inn.nonStriker);
+        const retired = current && !st.out && !here;
         p.rule(x, row, wide);
-        p.text(who(id), x, row + 28, { font: "MW Strong", size: 26, max: col[0] - x - 70 });
-        p.text(st.dismissal || (live ? (id === inn.striker ? "on strike" : "batting") : inn.afkBat?.[id] >= 3 && !st.out && current ? "retired" : "not out"),
-            x, row + 50, { size: 19, color: st.out ? INK.soft : INK.gold, max: col[0] - x - 70 });
-        p.text(`${st.runs}${st.out ? "" : "*"}`, col[0] + (st.out ? 0 : p.width("*", "MW Strong", 30)), row + 38, { font: "MW Strong", size: 30, align: "right" });
-        [st.balls, st.fours, st.sixes, f.strikeRate(st.runs, st.balls)].forEach((v, i) => p.text(v, col[i + 1], row + 38, { size: 24, color: INK.soft, align: "right" }));
-        row += 58;
+        p.text(who(id), x, row + 38, { font: "MW Strong", size: 36, min: 28, max: 500 });
+        p.text(st.dismissal || (here ? "batting" : retired ? "retired" : "not out"), x, row + 66, { size: 24, color: st.out ? INK.soft : INK.gold, max: 500 });
+        p.text(`${st.runs}${st.out ? "" : "*"}`, c1 + (st.out ? 0 : p.width("*", "MW Score", 48)), row + 56, { font: "MW Score", size: 48, align: "right" });
+        p.text(st.balls, c2, row + 54, { size: 34, color: INK.soft, align: "right" });
+        row += batRow;
     }
-    if (waitLines.length) {
-        p.rule(x, row, wide);
-        p.label(current ? "YET TO BAT" : "DID NOT BAT", x, row + 34);
-        drawLines(p, waitLines, x, row + 66, 22, 32);
-    }
-    y += h.bat + gap;
+    y += batH + gap;
 
-    // Bowling
-    p.box(PAD, y, INNER, h.bowl, INK.panel);
-    p.label("BOWLING", x, y + 38);
-    const bc = [right - 292, right - 224, right - 160, right - 96, right];
-    ["O", "M", "R", "W", "ECON"].forEach((t, i) => p.label(t, bc[i], y + 38, { align: "right" }));
-    row = y + 54;
-    if (!bowlers.length) p.text("No balls bowled yet", x, row + 30, { size: 23, color: INK.soft });
+    const b1 = right - 250, b2 = right - 120;
+    p.box(PAD, y, INNER, bowlH, INK.panel);
+    p.label("BOWLING", x, y + 48, { size: 30, color: INK[inn.bowling] });
+    [["WKTS", b1], ["RUNS", b2], ["OVERS", right]].forEach(([t, cx]) => p.label(t, cx, y + 48, { size: 28, align: "right" }));
+    row = y + 70;
+    if (!bowlers.length) p.text("No balls bowled yet", x, row + 40, { size: 30, color: INK.soft });
     for (const id of bowlers) {
         const st = inn.stats[id];
         p.rule(x, row, wide);
-        p.text(who(id), x, row + 30, { font: "MW Strong", size: 25, max: bc[0] - x - 70 });
-        [f.overs(st.ballsBowled), st.maidens, st.runsConceded, st.wickets, f.economy(st.runsConceded, st.ballsBowled)].forEach((v, i) =>
-            p.text(v, bc[i], row + 30, { size: 25, align: "right", font: i === 3 ? "MW Strong" : "MW Body", color: i === 3 ? INK.text : INK.soft }));
-        row += 42;
-    }
-    y += h.bowl + gap;
-
-    // Runs in each over
-    p.box(PAD, y, INNER, h.chart, INK.panel);
-    p.label("RUNS IN EACH OVER", x, y + 38);
-    p.text("Dots are wickets", right, y + 38, { size: 20, color: INK.soft, align: "right" });
-    const byOver = [];
-    inn.worm.forEach((q, i) => {
-        const o = byOver[Math.floor(i / 6)] ||= { runs: 0, wickets: 0 };
-        o.runs += q.s - (i ? inn.worm[i - 1].s : 0);
-        o.wickets += q.w;
-    });
-    const base = y + h.chart - 46, plotH = h.chart - 128, x0 = x + 40, plotW = wide - 40;
-    const most = Math.max(4, ...byOver.map(o => o.runs)), st = niceStep(most, 3), topRun = Math.ceil(most / st) * st;
-    for (let r = 0; r <= topRun; r += st) {
-        const ry = base - r / topRun * plotH;
-        p.rule(x0, ry, plotW);
-        p.text(r, x0 - 12, ry + 7, { size: 20, color: INK.soft, align: "right" });
-    }
-    const slot = plotW / summary.overs, bw = Math.min(24, slot - 4);
-    for (let o = 0; o < summary.overs; o++) {
-        const cx = x0 + slot * (o + 0.5);
-        if (summary.overs <= 10 || o % 2 === 0) p.text(o + 1, cx, base + 28, { size: 20, color: INK.soft, align: "center" });
-        const over = byOver[o];
-        if (!over) continue;
-        const bh = over.runs / topRun * plotH;
-        if (bh) { g.fillStyle = color; g.beginPath(); g.roundRect(cx - bw / 2, base - bh, bw, bh, [4, 4, 0, 0]); g.fill(); }
-        const across = Math.min(over.wickets, 3);
-        for (let w = 0; w < over.wickets; w++) {
-            const line = Math.floor(w / 3), inLine = Math.min(across, over.wickets - line * 3);
-            p.dot(cx + (w % 3 - (inLine - 1) / 2) * 11, base - bh - 11 - line * 11, 4, INK.text);
-        }
-    }
-    y += h.chart + gap;
-
-    if (h.fow) {
-        p.box(PAD, y, INNER, h.fow, INK.panel);
-        p.label("FALL OF WICKETS", x, y + 38);
-        drawLines(p, fowLines, x, y + 74, 22, 34);
+        p.text(who(id), x, row + 42, { font: "MW Strong", size: 34, min: 26, max: 400 });
+        p.text(st.wickets, b1, row + 45, { font: "MW Score", size: 44, align: "right" });
+        p.text(st.runsConceded, b2, row + 43, { size: 34, align: "right" });
+        p.text(f.overs(st.ballsBowled), right, row + 43, { size: 34, color: INK.soft, align: "right" });
+        row += bowlRow;
     }
     return p.done();
 }
@@ -393,51 +430,38 @@ function inningsImage(summary, index) {
 
 function statsImage(summary) {
     if (!canvas) return null;
-    const ids = Object.keys(summary.players);
     const teams = ["A", "B"].map(side => ({
         side,
-        rows: ids.filter(id => summary.players[id].side === side)
-            .map(id => { const st = totalsFor(summary.innings, id); return { id, st, points: pointsFor(st) }; })
-            .sort((a, b) => b.points - a.points)
+        rows: Object.keys(summary.players).filter(id => summary.players[id].side === side)
+            .map(id => ({ id, st: totalsFor(summary.innings, id) }))
+            .sort((a, b) => b.st.runs - a.st.runs || b.st.wickets - a.st.wickets || b.st.catches - a.st.catches)
     }));
-    const height = t => 104 + t.rows.length * 40 + 12;
-    const p = page(112 + teams.reduce((s, t) => s + height(t) + 18, 0) + 30 + PAD - 18);
-    const x = PAD + IN, right = PAD + INNER - IN, wide = INNER - IN * 2;
-    p.text("Player stats", PAD, 78, { font: "MW Score", size: 50 });
-    if (summary.live) p.label("LIVE", PAD + INNER, 76, { size: 26, color: INK.gold, align: "right" });
+    const rowH = 56, height = t => 78 + t.rows.length * rowH + 10;
+    const p = page(112 + teams.reduce((s, t) => s + height(t) + 18, 0) + PAD - 18);
+    const x = PAD + IN, right = PAD + INNER - IN, wide = INNER - IN * 2, cols = [["RUNS", right - 300], ["BOWLING", right - 128], ["CATCHES", right]];
+    p.text("PLAYER STATS", PAD, 80, { font: "MW Score", size: 54 });
+    if (summary.live) p.label("LIVE", PAD + INNER, 76, { size: 32, color: INK.gold, align: "right" });
 
-    // Right edge of each column
-    const cols = [["RUNS", right - 446], ["SR", right - 378], ["4s", right - 330], ["6s", right - 282], ["WKTS", right - 196], ["OVERS", right - 122], ["CT", right - 72], ["PTS", right]];
     let y = 112;
     for (const team of teams) {
-        const h = height(team);
-        p.box(PAD, y, INNER, h, INK.panel);
-        p.box(x, y + 24, 18, 18, INK[team.side], 5);
-        p.text(summary.teams[team.side], x + 30, y + 44, { font: "MW Score", size: 34, max: wide - 40 });
-        for (const [label, cx] of cols) p.label(label, cx, y + 84, { size: 19, align: "right" });
-        let row = y + 98;
-        for (const { id, st, points } of team.rows) {
+        p.box(PAD, y, INNER, height(team), INK.panel);
+        p.box(x, y + 28, 22, 22, INK[team.side], 5);
+        p.text(summary.teams[team.side], x + 36, y + 53, { font: "MW Score", size: 38, min: 24, max: 300 });
+        for (const [label, cx] of cols) p.label(label, cx, y + 52, { size: 28, align: "right" });
+        let row = y + 78;
+        for (const { id, st } of team.rows) {
             const star = summary.potm?.id === id;
-            if (star) p.box(PAD + 10, row + 3, INNER - 20, 36, INK.raised, 8);
-            else p.rule(x, row, wide);
-            p.text(whoIn(summary)(id), x, row + 28, { font: "MW Strong", size: 23, max: 224, color: star ? INK.gold : INK.text });
-            const batted = summary.innings.some(i => i.batted.includes(id));
+            p.rule(x, row, wide);
+            p.text(`${star ? "★ " : ""}${whoIn(summary)(id)}`, x, row + 40, { font: "MW Strong", size: 32, min: 25, max: 330, color: star ? INK.gold : INK.text });
             const values = [
-                batted ? `${st.runs}${st.out ? "" : "*"} (${st.balls})` : "-",
-                st.balls ? f.strikeRate(st.runs, st.balls) : "-",
-                st.fours || "-", st.sixes || "-",
-                st.ballsBowled ? `${st.wickets}-${st.runsConceded}` : "-",
-                st.ballsBowled ? f.overs(st.ballsBowled) : "-",
-                st.catches || "-", points
+                summary.innings.some(i => i.batted.includes(id)) ? `${st.runs}${st.out ? "" : "*"} (${st.balls})` : "–",
+                st.ballsBowled ? `${st.wickets}-${st.runsConceded}` : "–", st.catches || "–"
             ];
-            values.forEach((v, i) => p.text(v, cols[i][1], row + 28, {
-                size: 22, align: "right", font: [0, 4, 7].includes(i) ? "MW Strong" : "MW Body", color: v === "-" ? INK.line : [0, 4, 7].includes(i) ? INK.text : INK.soft
-            }));
-            row += 40;
+            values.forEach((v, i) => p.text(v, cols[i][1], row + 41, { font: "MW Score", size: 36, align: "right", color: v === "–" ? INK.line : INK.text }));
+            row += rowH;
         }
-        y += h + 18;
+        y += height(team) + 18;
     }
-    p.text(`Points: 1 a run, 20 a wicket, 10 a catch.${summary.potm ? " Highlighted row = player of the match." : ""}`, PAD, y + 20, { size: 20, color: INK.soft });
     return p.done();
 }
 
@@ -447,7 +471,7 @@ function statsImage(summary) {
 
 async function potmImage(summary, avatar = null) {
     if (!canvas || !summary.potm) return null;
-    const { id, stats: st, points } = summary.potm, player = summary.players[id], color = INK[player.side];
+    const { id, stats: st } = summary.potm, player = summary.players[id], color = INK[player.side];
     const p = page(436), { g } = p;
     p.box(PAD, PAD, INNER, 436 - PAD * 2, INK.panel);
 
@@ -473,20 +497,19 @@ async function potmImage(summary, avatar = null) {
     p.box(x, PAD + 168, 18, 18, color, 5);
     p.text(summary.teams[player.side], x + 30, PAD + 186, { size: 25, color: INK.soft, max: max - 30 });
 
-    // What they did, and what it was worth
+    // What they did
     const batted = summary.innings.some(i => i.batted.includes(id));
     const tiles = [];
-    if (batted) tiles.push(["RUNS", `${st.runs}${st.out ? "" : "*"}`, `${f.plural(st.balls, "ball")}, SR ${f.strikeRate(st.runs, st.balls)}`]);
+    if (batted) tiles.push(["RUNS", `${st.runs}${st.out ? "" : "*"}`, `off ${f.plural(st.balls, "ball")}`]);
     if (st.ballsBowled) tiles.push(["BOWLING", `${st.wickets}-${st.runsConceded}`, `${f.overs(st.ballsBowled)} overs`]);
-    if (st.catches) tiles.push(["CATCHES", String(st.catches), st.drops ? `${st.drops} dropped` : "none dropped"]);
-    tiles.push(["POINTS", String(points), "match total"]);
+    if (st.catches) tiles.push(["CATCHES", String(st.catches), st.drops ? `${st.drops} dropped` : ""]);
     const ty = PAD + 232, th = 108, gap = 12, tw = (INNER - IN * 2 - gap * (tiles.length - 1)) / tiles.length;
     tiles.forEach(([label, big, small], i) => {
         const tx = PAD + IN + i * (tw + gap);
         p.box(tx, ty, tw, th, INK.raised, 10);
-        p.text(big, tx + 14, ty + 64, { font: "MW Score", size: 39, max:tw-28 });
-        p.label(label, tx + 14, ty + 23, { size: 18, color: label === "POINTS" ? INK.gold : INK.soft });
-        p.text(small, tx + 14, ty + 92, { size: 19, min:15, color: INK.soft, max: tw - 30 });
+        p.text(big, tx + 18, ty + 88, { font: "MW Score", size: 84, min: 50, max: tw - 150 });
+        p.label(label, tx + tw - 18, ty + 46, { size: 28, color: INK.gold, align: "right" });
+        p.text(small, tx + tw - 18, ty + 86, { size: 24, min: 18, color: INK.soft, align: "right", max: 150 });
     });
     return p.done();
 }
@@ -514,4 +537,4 @@ function profileImage(user, c, scope) {
     return p.done();
 }
 
-module.exports = { overImage, emojiImage, profileImage, available: () => Boolean(canvas), resultImage, inningsImage, statsImage, potmImage };
+module.exports = { liveImage, wicketImage, emojiImage, profileImage, available: () => Boolean(canvas), resultImage, inningsImage, statsImage, potmImage };
