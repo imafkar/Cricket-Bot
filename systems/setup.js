@@ -122,7 +122,7 @@ async function updateToss(lobby, toss) {
     const card = views.tossCard(lobby);
     if (await discord.edit(lobby, toss.messageId, card)) return;
     delete card.files;
-    card.embeds[0].setThumbnail(null);
+    card.embeds[0].setImage(null);
     if (await discord.edit(lobby, toss.messageId, card)) return;
     const sent = await discord.post(lobby, card);
     if (sent) { toss.messageId = sent.id; store.save(lobby); }

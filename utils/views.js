@@ -15,7 +15,7 @@ const { draw } = require("./graphics");
 
 const C = config.COLORS;
 const sideColor = side => (side === "A" ? C.teamA : C.teamB);
-const DOT = { A: "🔵", B: "🟠" };
+const DOT = { A: "🔴", B: "🔵" };
 const button = (id, label, style = ButtonStyle.Secondary, extra = {}) => {
     const b = new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
     if (extra.emoji) b.setEmoji(extra.emoji);
@@ -108,7 +108,7 @@ function lobbyCard(lobby, images = true) {
 // TOSS
 // ------------------------------------
 
-const COIN = path.join(__dirname, "..", "assets", "piece-coin.png");
+const COIN = path.join(__dirname, "..", "assets", "gifs", "toss.gif");
 
 function tossCard(lobby) {
     const { stage, callerTeam, call, result, winner, decision } = lobby.toss;
@@ -126,8 +126,8 @@ function tossCard(lobby) {
     const captain = findPlayer(lobby, captainOf(lobby, winner));
     e.setColor(sideColor(winner));
     const side = result === "HEADS" ? "Heads" : "Tails";
-    e.setTitle(`🪙 It's ${side}!`).setThumbnail("attachment://piece-coin.png");
-    const image = { files: [new AttachmentBuilder(COIN, { name: "piece-coin.png" })], attachments: [] };
+    e.setTitle(`🪙 It's ${side}!`).setImage("attachment://toss.gif");
+    const image = { files: [new AttachmentBuilder(COIN, { name: "toss.gif", description: "A coin being tossed" })], attachments: [] };
     const called = `${f.safe(caller.name)} called ${call === "HEADS" ? "heads" : "tails"}.`;
 
     if (stage === "DECIDE") {

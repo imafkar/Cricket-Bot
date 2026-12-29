@@ -21,7 +21,7 @@ try {
 // Sized so the text stays readable when a phone shrinks it to fit the chat.
 const W = 880, PAD = 20, IN = 22, INNER = W - PAD * 2;
 const arena = require("./arena");
-const INK = { bg: "#080E2A", panel: "#111E46", raised: "#21366C", line: "#405383", text: "#FFFFFF", soft: "#C2D1F5", A: "#44E4FF", B: "#FFAC42", gold: "#ffda55" };
+const INK = { bg: "#080E2A", panel: "#111E46", raised: "#21366C", line: "#405383", text: "#FFFFFF", soft: "#C2D1F5", A: "#ff7d9c", B: "#65c6ff", bot: "#d5e2ff", gold: "#ffda55" };
 const FALLBACK = '"Segoe UI", "Noto Sans", "Noto Sans CJK SC", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -82,8 +82,7 @@ function page(height, width = W, plain = false) {
             const width = p.text(prefix + display, x + (centered ? space/2 : space), y, {...options,max});
             if (isBot) {
                 const cx = x + radius - (centered ? (width+space)/2 : 0), cy = y - min*.36;
-                const ink = options.color === yellow.ink ? "#0057ba" : "#ffcd44";
-                arena.shape(g,ink,cx-radius,cy,cx,cy-radius,cx+radius,cy,cx,cy+radius);
+                arena.shape(g,INK.bot,cx-radius,cy,cx,cy-radius,cx+radius,cy,cx,cy+radius);
             }
             return width + space;
         },
@@ -186,8 +185,8 @@ function crest(p, x, code, color) {
     g.restore();
 }
 
-const blue = { gradient: ["#002b76","#0066bd","#003d91"], ink: "#ffffff", score: "#ffdb65" };
-const yellow = { gradient: ["#f8b914","#ffec28","#ffcf09"], ink: "#07265d", score: "#00419c" };
+const blue = { gradient: ["#002b76","#0066bd","#003d91"], ink: "#ffffff", score: "#a8e4ff" };
+const crimson = { gradient: ["#7a0c2e","#d81e4f","#a01240"], ink: "#ffffff", score: "#ffd3de" };
 
 function lobbyImage({mode, teams, overs, toss, status}) {
     if (!canvas) return null;
@@ -245,7 +244,7 @@ function lobbyImage({mode, teams, overs, toss, status}) {
     headline(p,toss,294,bottom+50,35,277);
     p.box(586,bottom+16,2,44,INK.line,0);
     p.label("C  Captain",610,bottom+48,{size:29});
-    arena.shape(g,"#ffcd44",762,bottom+38,769,bottom+31,776,bottom+38,769,bottom+45);
+    arena.shape(g,INK.bot,762,bottom+38,769,bottom+31,776,bottom+38,769,bottom+45);
     p.label("Bot",788,bottom+48,{size:29});
     return p.done();
 }
@@ -276,7 +275,7 @@ function liveImage(b, inn) {
     const w = b.wide ? 1600 : 800, h = b.wide ? 140 : 280;
     const p = page(h + (b.need ? 60 : 0), w, true), {g} = p;
     const batting = teamCode(b.code || b.team), bowling = teamCode(b.opponentCode || b.opponent || (b.side === "A" ? "Team B" : "Team A"));
-    const [bat, bowl] = b.side === "B" ? [blue,yellow] : [yellow,blue];
+    const [bat, bowl] = b.side === "B" ? [blue,crimson] : [crimson,blue];
     const right = {align:"right"}, center = {align:"center"};
     let ink = bat.ink;
     const type = (value,x,y,size,max,extra={}) => p.text(value,x,y,{
@@ -323,11 +322,6 @@ function liveImage(b, inn) {
         const boundary = mark === "4" || mark === "6";
         const fill = boundary ? timeline.colours[mark] : mark === "W" ? "#39001e" : "#fff";
         p.box(x,73,47,49,fill,0);
-        if (boundary && bowl === yellow) {
-            g.strokeStyle = yellow.ink;
-            g.lineWidth = 4;
-            g.strokeRect(x,73,47,49);
-        }
         type(mark,x+23.5,113,43,44,{...center,color:mark==="W" ? "#fff" : "#230e23"});
     }
     type(b.over.total || "0 runs",633,108,32,80,center);
@@ -362,8 +356,8 @@ function drawCatch(p, {fielder, bowler, keeper, fielderBot, bowlerBot}, x, y, de
 function wicketImage(w) {
     if (!canvas) return null;
     const p = page(140,800,true), {g} = p;
-    const team = w.side === "B" ? blue : yellow;
-    const accent = team === blue ? yellow : blue;
+    const team = w.side === "B" ? blue : crimson;
+    const accent = team === blue ? crimson : blue;
     p.box(0,0,800,140,arena.gradient(g,0,0,0,140,...team.gradient),0);
     for (const x of [0,792]) p.box(x,0,8,140,accent.score,0);
     crest(p,75,teamCode(w.code || w.team),team.gradient[0]);
@@ -401,8 +395,8 @@ function wicketImage(w) {
 }
 
 // Broadcast scorecards share the live strip's colours and team codes.
-const theme = side => side === "A" ? yellow : blue;
-const highlight = side => side === "A" ? "#ffdf41" : "#65c6ff";
+const theme = side => side === "A" ? crimson : blue;
+const highlight = side => INK[side];
 const codeFor = (s, side) => s.codes?.[side] || teamCode(s.teams[side]);
 const right = {align:"right"}, middle = {align:"center"};
 function headline(p, value, x, y, size, max, extra = {}) {

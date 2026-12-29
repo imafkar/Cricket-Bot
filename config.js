@@ -37,8 +37,8 @@ module.exports = {
 
     COLORS: {
         brand: 0x2F7651,
-        teamA: 0x3987E5,
-        teamB: 0xD08A2E,
+        teamA: 0xD81E4F,
+        teamB: 0x3987E5,
         wicket: 0xC0392B,
         gold: 0xD6A85F,
         muted: 0x5B6B62
