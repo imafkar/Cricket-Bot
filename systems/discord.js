@@ -1,5 +1,26 @@
 // The only place that sends, edits or deletes channel messages.
 // Failures are logged and return null, so one bad request can't crash a match.
+const config = require("../config");
+const permissions = require("./permissions");
+const taps = require("./taps");
+
+// Bound multipart transfers across matches. Discord.js still enforces its route limits.
+// Plain edits, picks and message deletions never wait behind a PNG upload.
+const waiting = [];
+let active = 0;
+async function upload(payload, send) {
+    if (!payload.files?.length) return send(payload);
+    if (active >= config.UPLOAD_CONCURRENCY) await new Promise(resolve => waiting.push(resolve));
+    else active++;
+    try { return await send(payload); }
+    finally {
+        if (waiting.length) waiting.shift()();
+        else active--;
+    }
+}
+const busy = () => waiting.length > 0;
+const canAttach = lobby => permissions.inspect(client?.channels?.cache?.get(lobby.channelId)).attach;
+
 let client = null;
 const setClient = c => { client = c; };
 const getClient = () => client;
@@ -12,12 +33,12 @@ function report(action, error) {
 const channelOf = lobby => client.channels.fetch(lobby.channelId);
 
 async function post(lobby, payload) {
-    try { return await (await channelOf(lobby)).send(payload); }
+    try { return await upload(payload, async data => (await channelOf(lobby)).send(data)); }
     catch (error) { return report("send a message", error); }
 }
 async function edit(lobby, id, payload) {
     if (!id) return null;
-    try { return await (await channelOf(lobby)).messages.edit(id, payload); }
+    try { return await upload(payload, async data => (await channelOf(lobby)).messages.edit(id, data)); }
     catch (error) { return report("edit a message", error); }
 }
 // Reuse the existing file when the timer or a pick indicator changes.
@@ -25,10 +46,10 @@ async function edit(lobby, id, payload) {
 async function liveCard(lobby, id, payload, cache, fallback) {
     try {
         const channel = await channelOf(lobby);
-        const deliver = data => id ? channel.messages.edit(id, data) : channel.send(data);
+        const deliver = async data => id ? await taps.edit(id, data) || channel.messages.edit(id, data) : channel.send(data);
         const data = payload.files?.[0]?.attachment;
         if (!data) return await deliver(payload);
-        if (!require("./permissions").inspect(channel).attach) return await deliver(fallback());
+        if (!permissions.inspect(channel).attach) return await deliver(fallback());
         const old = cache.strip;
         if (id && old?.messageId === id && old.data === data) {
             const card = payload.embeds[0].toJSON();
@@ -36,8 +57,8 @@ async function liveCard(lobby, id, payload, cache, fallback) {
             return await deliver({ ...payload, embeds:[card], files:[], attachments:[{id:old.id}] });
         }
         try {
-            const message = await deliver({ ...payload, attachments:[] });
-            const file = message.attachments?.find?.(a => a.name === "live.png");
+            const message = await upload({ ...payload, attachments:[] },deliver);
+            const file = message.attachments?.find?.(a => a.name === payload.files[0].name);
             cache.strip = file?.url ? { messageId:message.id, data, id:file.id, url:file.url } : null;
             return message;
         } catch (error) {
@@ -49,8 +70,9 @@ async function liveCard(lobby, id, payload, cache, fallback) {
 
 async function remove(lobby, id) {
     if (!id) return;
+    taps.forget(id);
     try { await (await channelOf(lobby)).messages.delete(id); }
     catch (error) { report("delete a message", error); }
 }
 
-module.exports = { setClient, getClient, post, edit, liveCard, remove };
+module.exports = { busy, canAttach, upload, setClient, getClient, post, edit, liveCard, remove };

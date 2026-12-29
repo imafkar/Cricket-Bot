@@ -8,6 +8,7 @@ const store = require("../systems/lobbies");
 const setup = require("../systems/setup");
 const flow = require("../systems/flow");
 const actions = require("../systems/actions");
+const taps = require("../systems/taps");
 const views = require("../utils/views");
 const { helpCard } = require("./help");
 const { captainOf, sideOf, canManage } = require("../systems/players");
@@ -60,21 +61,22 @@ const groups = {
         const result = flow.submit(lobby, user.id, Number(n));
         if (result.error) return whisper(i, result.error);
         const stillWaiting = ball === lobby.match.ball && !ball.locked && key.endsWith(ball.phase[0]);
-        await whisper(i, "🔒 **" + n + "**" + (stillWaiting ? "  ·  waiting for the other pick" : ""));
-        // Keep ephemeral receipts from covering the next set of buttons.
-        if (i.deleteReply) setTimeout(()=>i.deleteReply().catch(()=>{}),2200).unref();
+        // Straight after submit, before its card update runs, so that update can use this tap.
+        await taps.remember(i, i.deferUpdate());
+        await taps.receipt(i, "🔒 **" + n + "**" + (stillWaiting ? "  ·  waiting for the other pick" : "")).catch(() => {});
     },
     // The captains' dropdowns on the match card.
     async ch(i, [id, kind, auto], { lobby, user }) {
         if (!lobby) return whisper(i, NO_GAME);
-        return answer(i, flow.choose(lobby, user.id, kind, auto ? ["auto"] : i.values, Number(id)));
+        const result = flow.choose(lobby, user.id, kind, auto ? ["auto"] : i.values, Number(id));
+        return result.error ? whisper(i, result.error) : taps.remember(i, i.deferUpdate());
     },
     async mt(i, [action], { lobby, user }) {
         if (!lobby?.match) return whisper(i, NO_GAME);
         if (action === "resume") return slowly(i, () => actions.resume(lobby, user));
         if (action === "score" || action === "analysis") {
             const summary = views.summarise(lobby);
-            return whisper(i, views.scorecard(summary, action === "analysis" ? "sum" : String(summary.innings.length), "live", attachments(i)));
+            return whisper(i, await views.scorecard(summary, action === "analysis" ? "sum" : String(summary.innings.length), "live", attachments(i)));
         }
         if (action === "captain") {
             if (lobby.match.choice) return whisper(i, "Use the dropdown on the match card to choose.");
@@ -96,7 +98,7 @@ const groups = {
             if (source) summary = views.summarise(source);
         } else summary = db.getMatch(i.guildId, Number(key));
         if (!summary) return whisper(i, "I can't find that scorecard any more. Try `-history`.");
-        const payload = views.scorecard(summary, page, key, attachments(i));
+        const payload = await views.scorecard(summary, page, key, attachments(i));
         // Turning a page updates the scorecard. Opening one from another card shows a private copy.
         const isScorecard = i.message.embeds?.[0]?.author?.name?.includes("SCORECARD");
         return isScorecard ? i.update({ attachments: [], files: [], ...payload }) : whisper(i, payload);
@@ -122,7 +124,7 @@ const groups = {
     ld: i => i.update(views.leaderboardCard(i.values[0], db.leaderboard(i.guildId, i.values[0]))),
     async hs(i) {
         const summary = db.getMatch(i.guildId, Number(i.values[0]));
-        return whisper(i, summary ? views.scorecard(summary, "sum", i.values[0], attachments(i)) : "I can't find that match any more.");
+        return whisper(i, summary ? await views.scorecard(summary, "sum", i.values[0], attachments(i)) : "I can't find that match any more.");
     }
 };
 

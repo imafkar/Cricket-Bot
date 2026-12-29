@@ -7,6 +7,7 @@ const store = require("./systems/lobbies");
 const flow = require("./systems/flow");
 const setup = require("./systems/setup");
 const discord = require("./systems/discord");
+const graphics = require("./utils/graphics");
 const { handleCommand } = require("./commands");
 const { handleInteraction } = require("./commands/buttons");
 
@@ -39,6 +40,7 @@ client.once(Events.ClientReady, async () => {
         catch { console.warn("Using built-in over tiles."); }
     }
     for (const lobby of db.loadFinished(config.FINISHED_TTL_MS)) store.remember(lobby);
+    await graphics.start(config.RENDER_WORKERS);
     const saved = db.loadLobbies();
     for (const lobby of saved) {
         store.lobbies.set(lobby.channelId, lobby);
@@ -76,7 +78,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
         ready = false;
         for (const lobby of store.lobbies.values()) flow.clearTimers(lobby);
         db.close();
-        client.destroy().finally(() => process.exit(0));
+        Promise.allSettled([graphics.stop(),client.destroy()]).finally(() => process.exit(0));
     });
 }
 

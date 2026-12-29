@@ -69,6 +69,7 @@ async function command({ user, message, lobby, args }) {
             db.cup(channel,null);
             return send(message,"Cup closed. Completed matches stay in history.");
         }
+        if (store.full()) return fail(require("./actions").grounds);
         if (op === "start" && !c.started && c.queue.length === c.size) {
             for (let i=c.queue.length-1;i>0;i--) {
                 const j = randomInt(i+1);

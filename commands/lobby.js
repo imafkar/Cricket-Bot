@@ -31,8 +31,9 @@ function readOvers(command, args) {
 }
 
 const handlers = {
-    async create({ message, user }) {
-        const result = await actions.create({ guildId: message.guild.id, channelId: message.channel.id, user });
+    async create({ message, user, args = [] }) {
+        const botsOnly = args.length === 1 && args[0].toLowerCase() === "bots";
+        const result = await actions.create({ guildId: message.guild.id, channelId: message.channel.id, user, botsOnly });
         if (result.error) await notice(message, result.error);
     },
 
@@ -123,7 +124,7 @@ const handlers = {
     },
 
     // Host: -ctn 1 India.  Captain: -ctn India
-    async rename({ message, user, lobby, args }) {
+    async rename({ message, user, lobby, args, command }) {
         if (lobby.started) return notice(message, STARTED);
         const own = sideOf(lobby, user.id);
         const captain = own && captainOf(lobby, own) === user.id;
@@ -134,10 +135,21 @@ const handlers = {
         } else if (captain) {
             side = own;
             name = args.join(" ");
+        } else if (command === "abb") {
+            return notice(message, canManage(lobby,user) ? "Use `-abb 1 ABC` or `-abb 2 XYZ`." : "Only a host, admin or captain can set team abbreviations.");
         } else return notice(message, canManage(lobby, user) ? "Use `-ctn 1 India` or `-ctn 2 Australia`." : "Only the host or a team captain can rename a team.");
         name = name.trim();
-        if (!name || [...name].length > 30) return notice(message, "Team names can be 1 to 30 characters.");
-        lobby[side === "A" ? "teamAName" : "teamBName"] = name;
+        if (command === "abb") {
+            const code = name.toUpperCase();
+            if (code !== "AUTO" && !/^[A-Z0-9]{1,3}$/.test(code))
+                return notice(message, "Use 1 to 3 letters or digits, or `auto` to reset.");
+            if (code === lobby[side === "A" ? "teamBCode" : "teamACode"])
+                return notice(message, "The other team already uses that abbreviation.");
+            lobby["team" + side + "Code"] = code === "AUTO" ? null : code;
+        } else {
+            if (!name || [...name].length > 30) return notice(message, "Team names can be 1 to 30 characters.");
+            lobby["team" + side + "Name"] = name;
+        }
         await setup.refresh(lobby);
         return done(message);
     },

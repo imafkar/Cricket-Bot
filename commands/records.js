@@ -18,9 +18,9 @@ const handlers = {
         if (!c && scope !== "all") card.embeds[0].setDescription("No " + scope + " games for this player here yet.");
         if (scope !== "all") card.embeds[0].setAuthor({name:"MID WICKET  •  " + scope.toUpperCase()});
         if (c && attachments(message)) {
-            const render = require("../utils/render");
-            if (render.profileImage) try {
-                const image = render.profileImage(who,c,scope);
+            const graphics = require("../utils/graphics");
+            try {
+                const image = await graphics.draw("profileImage",[who,c,scope]);
                 if (image) {
                     card.files = [{attachment:image,name:"profile.png"}];
                     card.embeds[0].setImage("attachment://profile.png");

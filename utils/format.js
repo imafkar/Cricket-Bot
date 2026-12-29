@@ -1,4 +1,4 @@
-const { escapeMarkdown } = require("discord.js");
+// Rendering workers only need numeric formatters. Load Discord for chat text on demand.
 
 const overs = balls => `${Math.floor(balls / 6)}.${balls % 6}`;
 const strikeRate = (runs, balls) => (balls ? (runs * 100 / balls).toFixed(0) : "0");
@@ -10,7 +10,7 @@ function clip(text, max) {
     return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
 }
 /** Safe in normal message text. */
-const safe = (text, max = 24) => escapeMarkdown(clip(text, max)).replace(/@/g, "@\u200b").replace(/</g, "‹");
+const safe = (text, max = 24) => require("discord.js").escapeMarkdown(clip(text, max)).replace(/@/g, "@\u200b").replace(/</g, "‹");
 /** Safe inside a code block. */
 const plain = (text, max) => clip(String(text).replace(/`/g, "'").replace(/\s+/g, " "), max);
 const cell = (text, width) => {

@@ -1,4 +1,4 @@
-# Mid Wicket 3.3.0
+# Mid Wicket 3.4.0
 
 Hand cricket for Discord. Each channel hosts its own game. Players pick privately on one live card, captains can plan the innings, and spectators can open the scorecards.
 
@@ -14,7 +14,7 @@ Use Node.js 22.13 or newer. Node 24 is recommended. You need a Discord bot appli
 4. Run the commands below. The first installation needs access to the npm registry. Keep optional dependencies installed for graphics.
 
 ```sh
-npm ci
+npm ci --include=optional
 npm test
 npm start
 ```
@@ -23,15 +23,17 @@ In a private test channel try **-help**, then **-quick 2 4 normal**. The bot use
 
 ## The live card
 
-![The scoreboard during a chase](samples/live.png)
+![The live scoreboard in Discord](samples/live.png)
 
-The scoreboard is one image, and every fact keeps its place: score top left, the last two numbers top right, then batters and bowler, then the six balls of the over. Above it is one line saying what to do now. The number buttons stay in place between balls and switch off during the three-second countdown. To change the countdown, set **NEXT_BALL_MS** in config.js. Zero skips it.
+The live graphic stacks two broadcast strips in chat. The first shows the teams, score, overs and batters. The arrow marks the striker. The second shows run rate, bowling figures and six deliveries. Set **WIDE_SCORE_STRIP** to true in config.js for a single horizontal strip. See [chat](samples/live.png) and [wide](samples/wide.png) previews. Above it is one line saying what to do now. The number buttons stay in place between balls and switch off during the three-second countdown. To change the countdown, set **NEXT_BALL_MS** in config.js. Zero skips it.
 
 Without graphics or Attach Files, the same facts appear as text. For that text version you can add the eight PNGs in **assets/timeline/** to your Discord application's emoji collection, named without .png. Coloured circles are used otherwise.
 
+Open **-sb** for separate [batting](samples/innings.png) and [bowling](samples/bowling.png) pages. Each horizontal bar shows runs in an over. A white dot marks a wicket, with a number for multiple wickets. The bowling chart shows the leading bowler's overs. The [match summary](samples/result.png) pairs each batting side with the opposing bowlers.
+
 ![A wicket](samples/wicket.png)
 
-Every wicket posts an image that the bot draws and attaches itself. To add your own GIFs underneath, save them in **assets/gifs/** as **caught.gif**, **keeper.gif** (caught by the keeper) or **bowled.gif**, then restart. They must be files. A tenor.com link opens a web page, so Discord can't show it as an image.
+Wicket banners stay in chat. Each completed over gets one permanent scoreboard with all six deliveries and the finishing bowler. The next live card starts with empty delivery boxes. The bot draws a wicket card locally. If the renderer fails, it attaches a bundled W thumbnail beside the dismissal. With CRICKET_TEXT_ONLY=1 or no attachment permission, it uses text. To add your own GIFs underneath, save them in **assets/gifs/** as **caught.gif**, **keeper.gif** (caught by the keeper) or **bowled.gif**, then restart. They must be files. A tenor.com link opens a web page, so Discord can't show it as an image.
 
 Both captains can use **-toss** or the Toss button. The randomly selected calling captain chooses heads or tails. The winning captain chooses whether to bat or bowl. The host or an administrator still starts the match.
 

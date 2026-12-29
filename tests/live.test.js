@@ -42,6 +42,31 @@ async function start() {
     await until(()=>l.match.ball && l.cardId);
     return {w,l,inn:engine.cur(l.match)};
 }
+test("lobby edits replace the roster and recover from a refused attachment",async()=>{
+    const w=world();
+    await w.say("10","-c");
+    const lobby=w.lobby(), id=lobby.messageId;
+    const card=()=>w.channel.live.get(id);
+    assert.equal(card().files[0].name,"lobby.png");
+    assert.match(card().files[0].description,/Player10 BAT captain/);
+    await w.press("20","lb:join");
+    await until(()=>card().files[0].description.includes("Player20"));
+    await w.press("10","lb:fill");
+    await until(()=>card().files[0].description.includes(" bot"));
+    await w.press("20","lb:switch");
+    await until(()=>card().files[0].description.split("Team B")[0].includes("Player20"));
+    const edit=w.channel.messages.edit;
+    w.channel.messages.edit=async(mid,p)=>{
+        if(p.files?.length) throw Object.assign(Error("no files"),{code:50013});
+        return edit(mid,p);
+    };
+    await w.press("10","lb:overs",{values:["5"]});
+    await until(()=>card().files.length===0);
+    assert.deepEqual(card().attachments,[]);
+    assert.match(card().embeds[0].fields.at(-1).value,/Overs \*\*5/);
+    assert.equal(lobby.messageId,id);
+    assert.deepEqual(w.channel.problems,[]);
+});
 test("both captains can initiate the toss by command or button without host powers",async()=>{
     for (const [id,command] of [["30",true],["20",false]]) {
         const {w,l}=await ready();
@@ -72,6 +97,27 @@ test("both captains can initiate the toss by command or button without host powe
         await setup.close(l);
     }
 });
+test("a sixth-ball wicket leaves both cards in chat and opens a clean over",async()=>{
+    const {w,l,inn}=await start();
+    const bowler=l.teamB.find(p=>p.id===inn.bowler);
+    for (const bat of [2,4,0,6,2]) engine.applyBall(l,l.match,{bat,bowl:5});
+    const batter=l.teamA.find(p=>p.id===inn.striker);
+    batter.role="alr";
+    await w.pick(batter.id,2);
+    await w.pick(bowler.id,2);
+    await until(()=>l.match.choice && snapshot(w,l)?.files?.[0]?.name==="live.png");
+    const messages=[...w.channel.live.values()];
+    const recaps=messages.filter(m=>m.files?.[0]?.name==="over.png");
+    assert.equal(recaps.length,1);
+    assert.ok(messages.some(m=>m.files?.[0]?.name==="wicket.png"));
+    const recap=recaps[0];
+    assert.equal(recap.components?.length || 0,0);
+    assert.ok(recap.files[0].description.includes(bowler.name+" 1-14"));
+    assert.ok(recap.files[0].description.includes(batter.name+" 14 off 6"));
+    assert.match(recap.files[0].description,/last over: 2 4 0 6 2 W/);
+    assert.doesNotMatch(snapshot(w,l).files[0].description,/last over/i);
+    assert.notEqual(l.cardId,recap.id);
+});
 test("an over shows one to six outcomes, then resets on the next delivery",async()=>{
     const {w,l,inn}=await start();
     flow.clearTimers(l);
@@ -81,15 +127,22 @@ test("an over shows one to six outcomes, then resets on the next delivery",async
     assert.deepEqual(row.balls,["1","2","4","0","6","3"]);
     assert.equal(row.title,"Last over");
     assert.equal(row.total,"16 runs");
+    const recap=normal(views.overCard(l,inn.lastOver,[inn.striker,inn.nonStriker]));
+    check(recap);
+    assert.equal(recap.files[0].name,"over.png");
+    assert.match(recap.files[0].description,/last over: 1 2 4 0 6 3/);
     const card=normal(views.matchCard(l));
     check(card);
     assert.equal(card.files.length,1);
     assert.equal(card.files[0].name,"live.png");
-    assert.match(card.files[0].description,/last over: 1 2 4 0 6 3/);
+    assert.doesNotMatch(card.files[0].description,/last over/i);
     assert.deepEqual(card.attachments,[]);
     const img=card.files[0].attachment;
     assert.equal(img.readUInt32BE(16),800);
     assert.equal(img,normal(views.matchCard(l)).files[0].attachment,"an unchanged board reuses its image");
+    assert.match(card.files[0].description,/Run rate 16\.0/);
+    inn.played = {bat:3,bowl:1,tag:null};
+    assert.equal(normal(views.matchCard(l)).files[0].attachment,img,"picks are not part of the displayed score");
     engine.applyBall(l,l.match,{bat:2,bowl:3});
     assert.deepEqual(over.current(inn).balls,["2"]);
     assert.equal(over.current(inn).title,"This over");
@@ -180,6 +233,7 @@ test("catch and captain selection finish before the countdown, restart retains i
     await w.pick(inn.striker,2);
     await w.pick(l.match.ball.fielderId,2);
     await until(()=>l.match.choice);
+    assert.ok([...w.channel.live.values()].some(m=>m.files?.[0]?.name==="wicket.png"));
     assert.equal(inn.balls,1);
     assert.equal(inn.wickets,1);
     assert.equal(l.match.nextAt,null);
@@ -235,6 +289,23 @@ test("closing during the countdown prevents a late turn and a final ball has no 
     assert.equal(g.w.lobby(),undefined);
 });
 
+test("only keeper catches show (wk) in the dismissal and wicket card",async()=>{
+    const {l,inn}=await start();
+    flow.clearTimers(l);
+    const fielder=l.teamB.find(p=>p.id!==inn.bowler);
+    const batterId=inn.striker, bowlerId=inn.bowler;
+    const card=()=>normal(views.wicketCard(l,inn,{batterId,bowlerId,fielderId:fielder.id,score:0,wicket:1}));
+    fielder.role="bat";
+    const regular=card();
+    assert.doesNotMatch(regular.files[0].description,/\(wk\)/);
+    fielder.role="wk";
+    const keeper=card();
+    assert.ok(keeper.files[0].description.includes(fielder.name+" (wk)"));
+    assert.notDeepEqual(keeper.files[0].attachment,regular.files[0].attachment);
+    engine.applyBall(l,l.match,{bat:4,bowl:4,catchResult:{caught:true,fielderId:fielder.id}});
+    assert.ok(inn.stats[batterId].dismissal.includes(fielder.name+" (wk) b "));
+});
+
 test("every kind of wicket has its own attached image, and no message links to Tenor",async()=>{
     const {w,l,inn}=await start();
     const kinds={Caught:{fielderId:l.teamB[1].id,bowlerId:inn.bowler,how:/Caught by/},Bowled:{fielderId:null,bowlerId:inn.bowler,how:/Bowled by/},Timed:{fielderId:null,bowlerId:null,how:/Timed out/}};
@@ -246,6 +317,11 @@ test("every kind of wicket has its own attached image, and no message links to T
         assert.ok(p.files[0].attachment.length>5000);
         assert.match(p.files[0].description,k.how);
         assert.match(JSON.stringify(normal(card.fallback)),k.how);
+        if (k.fielderId) {
+            const credit = "Bowled by " + l.teamB.find(player => player.id === k.bowlerId).name;
+            assert.ok(p.files[0].description.includes(credit));
+            assert.ok(normal(card.fallback).embeds[0].description.includes(credit));
+        }
     }
     // A real wicket, from the buttons to the channel
     await w.pick(inn.striker,4); await w.pick(inn.bowler,4);
@@ -264,6 +340,8 @@ test("a wicket still posts when the channel refuses images",async()=>{
     await until(()=>l.match.ball?.phase==="CATCH");
     await w.pick(inn.striker,2); await w.pick(l.match.ball.fielderId,2);
     await until(()=>/OUT!/.test(w.channel.text()));
+    await until(()=>l.match.choice);
+    assert.ok([...w.channel.live.values()].some(m=>m.embeds?.[0]?.title?.includes("OUT!")));
 });
 test("no commentary, 4s, 6s or points anywhere players look",async()=>{
     const {w,l,inn}=await start();
@@ -274,4 +352,68 @@ test("no commentary, 4s, 6s or points anywhere players look",async()=>{
     const summary=views.summarise(l);
     const shown=[w.channel.text(),...["1","stats","sum"].map(p=>JSON.stringify(normal(views.scorecard(summary,p,"live",false)))),JSON.stringify(normal(views.matchCard(l,false)))].join(" ");
     assert.doesNotMatch(shown,/\b4s\b|\b6s\b|sixes|fours|\bpoints\b|\bpts\b|stands|rope|Last ball/i);
+});
+
+test("renderer unavailable uses a bundled wicket, text-only mode skips it",async t=>{
+    const {l,inn}=await start();
+    t.mock.method(render,"wicketImage",()=>null);
+    const out=()=>views.wicketCard(l,inn,{batterId:inn.striker,score:9,wicket:1,bowlerId:inn.bowler});
+    const card=out();
+    assert.equal(card.embeds[0].data.thumbnail.url,"attachment://out.png");
+    assert.ok(fs.existsSync(card.files[0].attachment));
+    assert.equal(card.fallback.embeds[0].data.thumbnail,undefined);
+    const old=process.env.CRICKET_TEXT_ONLY;
+    try {
+        process.env.CRICKET_TEXT_ONLY="1";
+        assert.equal(out().files,undefined);
+    } finally {
+        if(old===undefined) delete process.env.CRICKET_TEXT_ONLY;
+        else process.env.CRICKET_TEXT_ONLY=old;
+    }
+});
+
+test("award graphic handles avatars, mixed contributions and fielding alone",async()=>{
+    const {createCanvas}=require("@napi-rs/canvas");
+    const cv=createCanvas(100,80);
+    cv.getContext("2d").fillRect(0,0,100,80);
+    const avatar=cv.toBuffer("image/png");
+    const summary={teams:{B:"Southern Stars"},players:{p:{name:"Maximilian Alexander Williamson",side:"B"}},
+        innings:[],potm:{id:"p",stats:{catches:2}}};
+    const fielding=await render.potmImage(summary);
+    assert.deepEqual(await render.potmImage(summary,Buffer.from("invalid")),fielding);
+    assert.notDeepEqual(await render.potmImage(summary,avatar),fielding);
+    summary.potm.stats={runs:51,balls:20,ballsBowled:12,wickets:3,runsConceded:16,catches:1};
+    const both=await render.potmImage(summary,avatar);
+    assert.ok(both.readUInt32BE(20)>fielding.readUInt32BE(20));
+    summary.players.p.isBot=true;
+    assert.deepEqual(await render.potmImage(summary,avatar),await render.potmImage(summary));
+});
+test("graphics abbreviate long names but keep short names and keeper credit",()=>{
+    const live = name => render.liveImage({side:"A",team:"North",score:"120/1",overs:"12.3",of:20,
+        rows:[{name,big:"42",small:"off 22"},{name:"Sam Walker",big:"1-21",small:"2.3 ov"}],
+        over:{marks:[]}}, {});
+    assert.deepEqual(live("Maximilian Alexander Williamson"),live("M A Williamson"));
+    assert.deepEqual(live("Abhishek_Venkatesh_Official"),live("A Venkatesh"));
+    assert.notDeepEqual(live("Sam Walker"),live("S Walker"));
+    const caught = (fielder,bowler) => render.wicketImage({name:"Sam Walker",team:"North",side:"A",
+        runs:59,balls:37,catchCredit:{fielder,bowler,keeper:true}});
+    assert.deepEqual(caught("Christopher James Richardson","Nathaniel Benjamin Thompson"),
+        caught("C J Richardson","N B Thompson"));
+});
+
+test("long player names cannot move or overwrite the live figures",async()=>{
+    const {loadImage,createCanvas}=require("@napi-rs/canvas");
+    async function figures(name){
+        const buf=render.liveImage({side:"A",team:"North",label:"1ST INNINGS",score:"321/10",overs:"19.5",of:20,
+            rows:[{tag:"BAT",on:true,name,big:"123",small:"off 100"},{tag:"BOWL",name,big:"10-123",small:"19.5 ov"}],
+            over:{marks:["0","W","1","2","6"],title:"THIS OVER",total:"9 runs"}},{});
+        const img=await loadImage(buf);
+        const g=createCanvas(img.width,img.height).getContext("2d");
+        g.drawImage(img,0,0);
+        return [
+            g.getImageData(644,0,156,140).data,
+            g.getImageData(500,140,177,65).data
+        ];
+    }
+    assert.deepEqual(await figures("A"),await figures("Maximilian_Williamson_The_Third"));
 });

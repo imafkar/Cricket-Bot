@@ -11,6 +11,7 @@ const PAGES = {
 
 **With friends**
 \`-c\`  open a lobby, then use its buttons to join, add bots, set overs, toss and start
+\`-c bots\`  host an 11 vs 11 bot match as a spectator
 
 **How a ball works**
 The batter and the bowler each secretly pick a number on the match card.
@@ -51,7 +52,8 @@ BOWL players can bat with 0 to 4 only. You get 30 seconds to pick.`
 \`-kick 3\`  remove a player
 \`-a @player bowl\`  set a role: bat, wk, alr, bowl
 \`-cc @player\`  choose a captain. Both captains can start the toss
-\`-ctn 1 India\`  name a team
+\`-ctn 1 Harbour XI\`  name a team (auto initials HX)
+\`-abb 1 HXI\`  override initials (1–3 characters)
 \`-ch @player\`  hand over hosting
 \`-dm\`  turn DM prompts on or off
 \`-pl\`  bring the lobby card down

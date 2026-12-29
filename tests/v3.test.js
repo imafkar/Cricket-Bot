@@ -270,6 +270,54 @@ test("team plans control strike and rotation, captain transfers mid-match",async
     await w.say("10","-cc 1");
     assert.equal(l.captainA,"10");
 });
+test("22 bots have distinct names and keep their aliases and identities on rematch",async()=>{
+    const {findTarget}=require("../commands/lobby");
+    const w=world();
+    await w.say("123","-c bots");
+    const lobby=w.lobby();
+    assert.equal(lobby.teamA.length,11);
+    assert.equal(lobby.teamB.length,11);
+    const bots=allPlayers(lobby);
+    assert.ok(bots.every(p=>p.isBot));
+    const names=bots.map(p=>p.name);
+    assert.equal(new Set(names).size,22);
+    assert.equal(new Set(names.map(n=>n.split(" ")[0])).size,22);
+    assert.equal(new Set(names.map(n=>n.split(" ")[1])).size,22);
+    assert.equal(findTarget(lobby,"bot 7").id,"BOT_7");
+    assert.equal(findTarget(lobby,names[0]).id,bots[0].id);
+    const card=normal(views.lobbyCard(lobby));
+    check(card);
+    assert.equal(card.files[0].name,"lobby.png");
+    assert.equal(card.files[0].description.match(/ bot\b/g).length,22);
+    const text=normal(views.lobbyCard(lobby,false));
+    check(text);
+    assert.equal(JSON.stringify(text.embeds).match(/🤖/gu).length,22);
+    await w.say("123","-so 1");
+    await w.say("123","-toss");
+    await until(()=>lobby.toss?.decision);
+    await w.say("123","-start");
+    await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="result.png"),10000);
+    await w.say("123","-rematch");
+    assert.deepEqual(allPlayers(w.lobby()).map(p=>p.name),names);
+    assert.deepEqual(w.channel.problems,[]);
+});
+
+test("bowling pages omit dot counts even for older saved games",()=>{
+    const s=views.summarise(simulate(11,20));
+    for (const [i,inn] of s.innings.entries()) {
+        for (const st of Object.values(inn.stats)) assert.equal(st.dots,undefined);
+        const open=()=>normal(views.scorecard(s,"b"+(i+1),"123"));
+        const card=open();
+        check(card);
+        assert.doesNotMatch(card.files[0].description,/dots/i);
+        for (const ball of inn.worm) delete ball.bowlerId;
+        for (const st of Object.values(inn.stats)) st.dots=3;
+        delete s.codes;
+        const old=open();
+        check(old);
+        assert.doesNotMatch(old.files[0].description,/dots/);
+    }
+});
 test("scorecard fallback distinguishes player totals, analysis and innings",()=>{
     const s=views.summarise(simulate(11,20)), orig={...render};
     try {

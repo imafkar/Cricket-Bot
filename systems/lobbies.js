@@ -13,6 +13,7 @@ function createLobby({ guildId, channelId, hostId }) {
         id: crypto.randomBytes(4).toString("hex"),
         guildId, channelId, hostId, messageId: null, cardId: null,
         teamA: [], teamB: [], teamAName: "Team A", teamBName: "Team B",
+        teamACode: null, teamBCode: null,
         captainA: null, captainB: null, captainASet: false, captainBSet: false,
         overs: null, difficulty: "normal", dm: false, quick: false,
         toss: null, started: false, match: null,
@@ -21,6 +22,14 @@ function createLobby({ guildId, channelId, hostId }) {
     lobbies.set(channelId, lobby);
     return lobby;
 }
+
+/** Paused matches cost nothing. A quick game starts by itself, so its place is held from the toss. */
+function playing() {
+    let busy = 0;
+    for (const l of lobbies.values()) if (l.match ? l.match.status === "LIVE" : l.quick) busy++;
+    return busy;
+}
+const full = () => playing() >= config.MAX_LIVE_MATCHES;
 
 const isCurrent = lobby => lobbies.get(lobby.channelId) === lobby;
 
@@ -93,12 +102,37 @@ function addPlayer(lobby, info) {
 
 const humans = team => team.filter(p => !p.isBot).length;
 
+// Mix first and last names within each group. Keep both distinct in a match
+// so even abbreviated scorecards are easy to follow.
+const botNames = [
+    ["Arjun Rohan Kunal Ishaan Dev", "Mehta Iyer Rao Sharma Kapoor"],
+    ["Zayan Ayaan Faris Bilal Hamza", "Khan Sheikh Malik Mir Abbas"],
+    ["Ethan Liam Jack Noah Max", "Brooks Walker Bell Hart Cole"],
+    ["Kavindu Nuwan Dilan Kusal Isuru", "Perera Silva Fernando Jayasuriya Dias"],
+    ["Tariq Naveed Rashid Azim Farid", "Rahimi Azizi Safi Nasiri Ahmadi"],
+    ["Toby Finn Oscar Harry James", "Bennett Reed Ellis Clarke Hayes"],
+    ["Lungi Kagiso Themba Sipho Thabo", "Nkosi Dube Mokoena Ndlovu Khumalo"],
+    ["Andre Darren Kieran Jason Kyle", "Grant Lewis Thomas Powell Joseph"],
+    ["Rahim Tanvir Hasan Imran Rafi", "Ahmed Hossain Islam Rahman Chowdhury"],
+    ["Aarav Aditya Yash Vikram Nikhil", "Patel Batra Gill Nair Joshi"]
+].flatMap(([first,last]) => first.split(" ").flatMap(a => last.split(" ").map(b => a+" "+b)));
+
+function pickBotName(lobby) {
+    const players = allPlayers(lobby);
+    const used = new Set(players.flatMap(p => [p.name,p.username]).filter(Boolean).map(n => n.toLowerCase()));
+    const taken = new Set(players.filter(p => p.isBot).flatMap(p => p.name.split(" ")));
+    const available = botNames.filter(name => !used.has(name.toLowerCase()));
+    const distinct = available.filter(name => name.split(" ").every(part => !taken.has(part)));
+    const pool = distinct.length ? distinct : available;
+    return pool[crypto.randomInt(pool.length)];
+}
+
 function addBot(lobby, side = null, filler = false) {
     let n = 1;
     while (findPlayer(lobby, `BOT_${n}`)) n++;
     const target = side || (lobby.teamA.length <= lobby.teamB.length ? "A" : "B");
     if (teamOf(lobby, target).length >= config.MAX_TEAM) return false;
-    teamOf(lobby, target).push(makePlayer({ id: `BOT_${n}`, name: `Bot ${n}`, isBot: true, filler }));
+    teamOf(lobby, target).push(makePlayer({ id: `BOT_${n}`, name: pickBotName(lobby), username: `Bot ${n}`, isBot: true, filler }));
     settle(lobby);
     return true;
 }
@@ -186,7 +220,7 @@ function readiness(lobby) {
 /** Same people, same teams, fresh match. */
 function rematchLobby(old, hostId) {
     const lobby = createLobby({ guildId: old.guildId, channelId: old.channelId, hostId });
-    for (const key of ["teamAName", "teamBName", "captainA", "captainB", "captainASet", "captainBSet", "overs", "difficulty", "dm", "mode", "target"]) {
+    for (const key of ["teamAName", "teamBName", "teamACode", "teamBCode", "captainA", "captainB", "captainASet", "captainBSet", "overs", "difficulty", "dm", "mode", "target"]) {
         lobby[key] = old[key];
     }
     const copy = p => ({ ...p, auto: false, autoUsed: false });
@@ -198,6 +232,6 @@ function rematchLobby(old, hostId) {
 }
 
 module.exports = {
-    lobbies, finished, remember, createLobby, isCurrent, save, release, settle, addPlayer, addBot, fill, removePlayer,
+    lobbies, finished, full, playing, remember, createLobby, isCurrent, save, release, settle, addPlayer, addBot, fill, removePlayer,
     swapPlayers, switchSide, shuffleTeams, setCaptain, readiness, rematchLobby
 };

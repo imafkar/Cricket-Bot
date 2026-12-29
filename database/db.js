@@ -38,6 +38,7 @@ const LEADERBOARDS = {
 };
 
 let db = null;
+let checkpoint;
 
 function backup() {
     if (!db || db.memory) throw new Error("A file-backed database is required");
@@ -69,6 +70,9 @@ function open(file = path.join(__dirname, "cricketbot.db")) {
         db = new Database(file);
         db.exec("PRAGMA journal_mode = WAL;");
         migrate();
+        checkpoint = db.prepare(`INSERT INTO live_lobbies (channel_id,data,saved_at) VALUES (?,?,?)
+            ON CONFLICT(channel_id) DO UPDATE SET data=excluded.data, saved_at=excluded.saved_at
+            WHERE live_lobbies.data <> excluded.data`);
     } catch (error) {
         db?.close(); db = null;
         console.warn("Database could not open:", error.message);
@@ -212,7 +216,7 @@ function headToHead(guild, a, b) {
 }
 
 function saveLobby(channelId, data) {
-    db.prepare("INSERT OR REPLACE INTO live_lobbies VALUES (?, ?, ?)").run(channelId, JSON.stringify(data), Date.now());
+    checkpoint.run(channelId, JSON.stringify(data), Date.now());
 }
 function deleteLobby(channelId) { db?.prepare("DELETE FROM live_lobbies WHERE channel_id = ?").run(channelId); }
 function readRows(table) {
@@ -222,7 +226,7 @@ function readRows(table) {
     });
 }
 function loadLobbies() { return db ? readRows("live_lobbies") : []; }
-function close() { db?.close(); db = null; }
+function close() { db?.close(); db = null; checkpoint = null; }
 
 module.exports = {
     LEADERBOARDS, open, close, backup, ratings, headToHead, commitGame, loadFinished, cup, available, recordMatch, setResult, career, leaderboard, history, getMatch,

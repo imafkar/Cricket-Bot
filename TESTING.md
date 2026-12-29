@@ -1,6 +1,8 @@
-# Mid Wicket v3.1.1 verification
+# Mid Wicket 3.4.0 verification
 
-All 47 tests passed on Node 24. A clean installation on Node 22.14 passed all 25 targeted checks. The stress run completed 10,000 simulated matches with 415,948 deliveries and 40,365 wickets. Live Discord testing remains outstanding.
+Node 24.24.0 on Linux x64 passed the full automated suite using the simulated Discord channel. A fresh ZIP extraction with npm ci --include=optional reproduced all seven sample PNGs byte for byte. The three targeted checks covered long names, all dismissal graphics and a failed renderer with a local thumbnail or explicit text mode. The stress run completed 10,000 games, 415,948 deliveries and 40,365 wickets.
+
+Live Discord delivery and mobile client behaviour still need verification on a server.
 
 The tests check the ball silhouettes and ink at 18 pixels, ignore old emoji sets and exercise both captain entry points, rejection of ordinary players and wrong-side toss answers, the six-ball boundary, native emoji detection, colour fallbacks, wicket images, private picks, the 3–2–1 countdown, stale clicks, restart during a countdown, catch and captain ordering, attachment reuse, cancellation and the final delivery. They use real timers and a simulated Discord channel. The long-running match simulations disable the countdown to keep games fast.
 

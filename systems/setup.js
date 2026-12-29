@@ -17,10 +17,12 @@ function refresh(lobby, { repost = false } = {}) {
     store.save(lobby);
     const next = (queues.get(lobby) || Promise.resolve()).then(async () => {
         if (!store.isCurrent(lobby)) return;
-        const payload = views.lobbyCard(lobby);
+        const payload = await views.lobbyCard(lobby,discord.canAttach(lobby));
+        if (!store.isCurrent(lobby)) return;
+        const deliver = id => discord.liveCard(lobby, id, payload, {}, () => views.lobbyCard(lobby,false));
         const move = repost || (!lobby.started && flow.isBuried(lobby));
-        if (lobby.messageId && !move && await discord.edit(lobby, lobby.messageId, payload)) return;
-        const old = lobby.messageId, sent = await discord.post(lobby, payload);
+        if (lobby.messageId && !move && await deliver(lobby.messageId)) return;
+        const old = lobby.messageId, sent = await deliver(null);
         if (sent) { lobby.messageId = sent.id; flow.resetChatter(lobby); store.save(lobby); if (old) await discord.remove(lobby, old); }
     }).catch(error => console.error("Could not update the lobby card:", error));
     queues.set(lobby, next);

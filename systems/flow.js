@@ -5,6 +5,8 @@ const engine = require("./engine");
 const bots = require("./bots");
 const store = require("./lobbies");
 const discord = require("./discord");
+const taps = require("./taps");
+const graphics = require("../utils/graphics");
 const views = require("../utils/views");
 const { findPlayer, allPlayers, isAuto, teamName, other, sideOf, captainOf } = require("./players");
 const { safe, relative } = require("../utils/format");
@@ -41,7 +43,8 @@ function after(lobby, ms, step) {
 }
 
 /** Post a card. If the channel won't take its image, post the same thing as text. */
-async function announce(lobby, { fallback, ...payload }) {
+async function announce(lobby, card) {
+    const { fallback, ...payload } = await card;
     if (!await discord.post(lobby, payload) && fallback) await discord.post(lobby, fallback);
 }
 
@@ -55,7 +58,10 @@ function showCard(lobby, { fresh = false } = {}) {
     r.queue = r.queue.then(async () => {
         if (!["LIVE", "PAUSED"].includes(lobby.match?.status) || !store.isCurrent(lobby)) return true;
         if (!fresh && turn !== r.draws && lobby.cardId) return true;
-        const payload = views.matchCard(lobby);
+        const match = lobby.match;
+        const payload = await views.matchCard(lobby,discord.canAttach(lobby));
+        if (!store.isCurrent(lobby) || lobby.match !== match || !["LIVE","PAUSED"].includes(match.status)) return true;
+        if (!fresh && turn !== r.draws && lobby.cardId) return true;
         const deliver = id => discord.liveCard(lobby, id, payload, r, () => views.matchCard(lobby,false));
         // Edits don't notify anyone, so somebody who is newly needed gets a new card.
         const mentioned = payload.content.match(/\d+/g) || [];
@@ -217,8 +223,9 @@ async function openPhase(lobby, ball, { fresh, delay }) {
     const visible = await showCard(lobby, { fresh });
     if (!live(lobby) || lobby.match.ball !== ball || ball.phase !== phase || ball.locked) return;
     if (!visible) return cardFailed(lobby, ball);
-    const remaining = ball.deadline - Date.now();
-    if (remaining <= 0) return cardFailed(lobby,ball);
+    // The clock starts once the buttons are up, so a slow card never eats into anyone's turn.
+    const remaining = config.PICK_TIMEOUT_MS;
+    ball.deadline = Date.now() + remaining;
     r.timer = setTimeout(() => guard(lobby, () => timeUp(lobby, ball)), remaining);
     const remindIn = remaining - (config.PICK_TIMEOUT_MS - config.REMINDER_MS);
     if (remindIn > 0 && remindIn < remaining) r.reminder = setTimeout(() => guard(lobby, () => nudge(lobby, ball)), remindIn);
@@ -262,12 +269,15 @@ async function tick(lobby, deadline, fresh = false) {
     const active = () => live(lobby) && lobby.match.nextAt === deadline && !lobby.match.ball && !lobby.match.choice;
     if (!active()) return;
     if (Date.now() >= deadline) return nextBall(lobby,{fresh});
+    // Keep the opening countdown update, skip cosmetic ticks when work backs up.
     const ok = await showCard(lobby,{fresh});
     if (!active()) return;
     const left = deadline - Date.now();
     if (!ok || left <= 0) return nextBall(lobby,{fresh:!ok});
     // Anchor each tick to the absolute deadline so network time doesn't add up.
-    after(lobby,(left % 1000) || 1000,()=>tick(lobby,deadline));
+    const costly = !taps.has(lobby.cardId) && store.playing() >= config.QUIET_COUNTDOWN_AT;
+    const wait = graphics.busy() || discord.busy() || costly ? left : (left % 1000) || 1000;
+    after(lobby,wait,()=>tick(lobby,deadline));
 }
 
 async function nextBall(lobby, { fresh = false } = {}) {
@@ -337,6 +347,7 @@ async function finishBall(lobby, ball, catchResult) {
     const match = lobby.match, inn = engine.cur(match);
     match.ball = null;
     clearTimers(lobby);
+    const pair = [inn.striker, inn.nonStriker];
     const event = engine.applyBall(lobby, match, { bat: ball.bat, bowl: ball.bowl, catchResult });
 
     const wanted = [];
@@ -346,6 +357,7 @@ async function finishBall(lobby, ball, catchResult) {
     const posts = [];
     if (event.wicket) posts.push(views.wicketCard(lobby, inn, event.wicket));
     for (const m of event.milestones) posts.push(views.milestoneCard(lobby, inn, m));
+    if (event.overEnd) posts.push(views.overCard(lobby, event.overEnd, pair, event.inningsEnd));
     await wrapUp(lobby, { posts, wanted, inningsEnd: event.inningsEnd });
 }
 
@@ -358,13 +370,15 @@ async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) 
         if (stage === "RESULT") return finish(lobby, { posts });
     }
     match.pending = stage === "CHASE" ? openingChoices : wanted;
-    store.save(lobby);
+    // With no posts or innings break, the next choice/countdown/ball saves
+    // its complete state synchronously before the first Discord request.
+    if (stage || posts.length || wanted.length) store.save(lobby);
 
     if (stage) await retireCard(lobby);
     for (const payload of posts) await announce(lobby, payload);
     if (!live(lobby)) return;
     if (stage === "CHASE") {
-        const card = views.breakCard(lobby);
+        const card = await views.breakCard(lobby, discord.canAttach(lobby));
         if (!await discord.post(lobby,card) && card.files) await discord.post(lobby, views.breakCard(lobby,false));
         if (live(lobby)) await beginInnings(lobby, config.BOT_BALL_DELAY_MS * 2);
         return;
@@ -414,7 +428,7 @@ async function timeUp(lobby, ball) {
     const posts = [];
     if (result.wicket) posts.push(views.wicketCard(lobby, inn, result.wicket));
     const serious = result.notes.filter(n => n.kind === "RETIRED" || n.kind === "REPLACED");
-    if (serious.length) posts.push(views.noteCard(serious));
+    if (serious.length) posts.push(views.noteCard(serious, lobby, inn));
     if (match.idle >= config.IDLE_BALLS_BEFORE_PAUSE && !result.inningsEnd) {
         for (const payload of posts) await announce(lobby, payload);
         return pause(lobby);
@@ -607,6 +621,9 @@ async function finish(lobby, { posts = [] } = {}) {
     await discord.remove(lobby, lobby.messageId);
     lobby.messageId = null;
     for (const payload of posts) await announce(lobby, payload);
+    // The last innings has no break after it, so its batting and bowling go out before the result.
+    const last = match.innings.length - 1;
+    if (match.innings[last].balls) await announce(lobby, views.inningsCard(summary, last, discord.canAttach(lobby)));
     const avatar = await avatarOf(findPlayer(lobby, summary.potm?.id));
     if (lobby.match !== match) return;
     const sent = await discord.post(lobby, await views.resultCard(lobby, summary, { matchId, avatar }));

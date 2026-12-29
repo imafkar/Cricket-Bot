@@ -26,7 +26,7 @@ const handlers = {
         const source = playing(lobby) ? lobby : store.finished.get(message.channel.id);
         if (!source?.match) return notice(message, "There's no scorecard to show yet. Use `-history` for older matches.");
         const summary = views.summarise(source);
-        return send(message, views.scorecard(summary, summary.innings.length, "live", attachments(message)));
+        return send(message, await views.scorecard(summary, summary.innings.length, "live", attachments(message)));
     },
 
     async next({ message, user, lobby, args }) {
@@ -82,7 +82,7 @@ const handlers = {
                 st.ballsBowled ? (st.runsConceded * 6 / st.ballsBowled).toFixed(2) : 0, st.catches, st.drops].join(",");
         });
         const csv = new AttachmentBuilder(Buffer.from([header, ...lines].join("\r\n")), { name: "match-stats.csv" });
-        const card = views.scorecard(views.summarise(source), "stats", "live");
+        const card = await views.scorecard(views.summarise(source), "stats", "live");
         return send(message, { ...card, files: [...(card.files || []), csv] });
     }
 };

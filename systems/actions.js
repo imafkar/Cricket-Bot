@@ -8,17 +8,22 @@ const { findPlayer, canManage, captainOf, sideOf } = require("./players");
 
 const needHost = "Only the host or an admin can do that.";
 const running = "The match has already started.";
+const grounds = "All the grounds are full right now. Please try again in a few minutes.";
 
-async function create({ guildId, channelId, user }) {
+async function create({ guildId, channelId, user, botsOnly = false }) {
     if (store.lobbies.has(channelId)) return { error: "There's already a lobby in this channel. Use `-pl` to bring it down here, or `-yeet` to delete it." };
+    if (store.full()) return { error: grounds };
     const lobby = store.createLobby({ guildId, channelId, hostId: user.id });
-    store.addPlayer(lobby, user);
+    if (botsOnly) {
+        while (store.addBot(lobby)) { /* fill both sides without reserving a host seat */ }
+    } else store.addPlayer(lobby, user);
     await setup.open(lobby);
     return { ok: true, lobby };
 }
 
 async function quick({ guildId, channelId, user }, overs, size, options = {}) {
     if (store.lobbies.has(channelId)) return { error: "There's already a lobby in this channel. Finish it, or use `-yeet` to delete it." };
+    if (store.full()) return { error: grounds };
     const lobby = store.createLobby({ guildId, channelId, hostId: user.id });
     Object.assign(lobby, options);
     lobby.quick = true;
@@ -131,15 +136,17 @@ async function start(lobby, user) {
     if (!ready.teams) return { error: `You need at least ${config.MIN_TEAM} players on each side.` };
     if (!ready.overs) return { error: "Choose the number of overs first." };
     if (!ready.toss) return { error: "Do the toss first." };
+    if (store.full()) return { error: grounds };
     return setup.begin(lobby);
 }
 
 /** The last finished match in this channel can be replayed or taken to a super over. */
 function lastMatch(channelId, user) {
     if (store.lobbies.has(channelId)) return { error: "Another game is already on in this channel." };
+    if (store.full()) return { error: grounds };
     const lobby = store.finished.get(channelId);
     if (!lobby) return { error: "I no longer have that match loaded. Start a new one with `-c`." };
-    if (!findPlayer(lobby, user.id) && !user.isAdmin) return { error: "Only players from that match can do this." };
+    if (!findPlayer(lobby, user.id) && !canManage(lobby,user)) return { error: "Only players or the host from that match can do this." };
     return { lobby };
 }
 
@@ -204,5 +211,5 @@ function nominate(lobby, user, kind, id) {
 
 module.exports = {
     create, quick, join, leave, switchSide, fill, setOvers, setDifficulty, toss, answerToss, start,
-    rematch, superOver, resume, nominate
+    rematch, superOver, resume, nominate, grounds
 };

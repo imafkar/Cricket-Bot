@@ -2,7 +2,7 @@
 
 ## A delivery
 
-Pick a number on the match card. A short private confirmation shows your pick and clears automatically. The card shows who has picked. Once the previous delivery and any captain decisions are settled, the card counts down 3, 2, 1 before the next human turn, and then the number buttons switch on. The public view shows who has picked and reveals the numbers when the delivery is settled. A different pick from the bowler scores the batter's number of runs. A matching pick bowls an all-rounder or bowler. A batter or keeper instead gets a catch chance. The batter and selected fielder each pick 1–3. Equal picks mean out. A dropped catch is a dot ball.
+Pick a number on the match card. A short private confirmation shows your pick and clears automatically. The card shows who has picked. Once the previous delivery and any captain decisions are settled, the card counts down 3, 2, 1 before the next human turn, and then the number buttons switch on. The public view shows who has picked and reveals the numbers when the delivery is settled. A different pick from the bowler scores the batter's number of runs. A matching pick bowls an all-rounder or bowler. A batter or keeper instead gets a catch chance. The batter and selected fielder each pick 1–3. Equal picks mean out. A dropped catch scores zero runs.
 
 | Role | Batting range | Can bowl | Matching picks |
 |---|---|---|---|
@@ -37,10 +37,12 @@ Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favour
 |---|---|
 | `-so 5`, `-so5` | Set 1–20 overs |
 | `-fill [size]`, `-ab 3` | Fill both teams or add individual bots. New players can replace fillers |
+| `-c bots` | Host two full teams of 11 named bots as a spectator. Choose overs, toss and start as usual. Bots show 🤖 in the lobby and a diamond on scoreboards. Rematches keep their names. |
 | `-diff expert` | Change difficulty before play |
 | `-shuffle`, `-swap 3 5`, `-kick 3` | Shuffle, swap or remove by lobby number |
 | `-a 3 wk` | Assign a role. The bot exchanges roles if required by team quotas |
-| `-ctn 1 Harbour XI` | Name side 1 or 2. Captains can use `-ctn Harbour XI` |
+| `-abb 1 HXI` | Set a scoreboard code of 1–3 letters or digits for side 1 or 2. Captains can use `-abb HXI`. Use `auto` in place of the code to restore initials. |
+| `-ctn 1 Harbour XI` | Name side 1 or 2. Captains can use `-ctn Harbour XI`. The bot uses the initials of the first three words (HX here), or up to three letters for a single word. A custom code takes priority even after a rename. |
 | `-ch @player`, `-cc @player` | Transfer host duties or choose a captain |
 | `-dm` | Toggle additional DM prompts |
 | `-toss`, `-start`, `-yeet` | Toss, start or confirm deletion of the game |

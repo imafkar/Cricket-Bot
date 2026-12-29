@@ -1,3 +1,10 @@
+# Mid Wicket v3.4.0
+
+- New broadcast graphics use blue and amber team colours, a bright chase strip and a red dismissal panel. The triangle marks the striker. The most recent batting and bowling picks appear together after the reveal.
+- Names shrink or end in an ellipsis inside their own column. Figures stay aligned. The over strip shows a centred white dot for a dot ball and a red W for a wicket.
+- Caught, bowled and timed-out cards are local PNGs. When rendering fails, the bot sends the dismissal with a bundled W thumbnail. If attachments fail it retries with text.
+- The match engine, captain permissions, database and countdown duration are unchanged.
+
 # Mid Wicket v3.3.0
 
 - Wickets always show an image. The old ones were tenor.com page links, which Discord can't display. The bot now draws and attaches its own picture for caught, bowled and timed out. You can add your own GIF files in assets/gifs/.

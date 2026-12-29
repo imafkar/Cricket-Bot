@@ -1,6 +1,6 @@
 // The rules of Mid Wicket. Pure game state: no Discord, no timers.
 const config = require("../config");
-const { findPlayer, teamOf, teamName, other } = require("./players");
+const { findPlayer, teamOf, teamName, other, catcherName } = require("./players");
 
 const BATTING_PRIORITY = { bat: 1, wk: 2, alr: 3, bowl: 4 };
 const cur = match => match.innings[match.innings.length - 1];
@@ -283,7 +283,7 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
         ws.streak += 1;
         const fielder = catchResult && findPlayer(lobby, catchResult.fielderId);
         if (fielder) inn.stats[fielder.id].catches += 1;
-        const text = fielder ? `c ${fielder.name} b ${bowler.name}` : `b ${bowler.name}`;
+        const text = fielder ? `c ${catcherName(fielder)} b ${bowler.name}` : `b ${bowler.name}`;
         event.wicket = dismiss(lobby, inn, batterId, fielder ? "Caught" : "Bowled", text,
             { bowlerId, fielderId: fielder?.id || null });
         event.incoming = bringIn(match, inn, batterId);
@@ -298,7 +298,7 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
         if (!inn.solo && runs % 2 === 1) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
     }
 
-    inn.worm.push({ s: inn.score, w: out ? 1 : 0 });
+    inn.worm.push({ s: inn.score, w: out ? 1 : 0, bowlerId });
     event.inningsEnd = inningsOver(match, inn);
 
     if (inn.balls % 6 === 0) {

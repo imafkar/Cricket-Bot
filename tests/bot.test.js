@@ -36,6 +36,42 @@ async function twoPlayers({ overs = 2, size = 4, start = true } = {}) {
     if (start) { await w.say("100", "-start"); await until(() => l.match?.ball, 2000, "first ball"); }
     return { w, l };
 }
+test("team names generate initials automatically unless the team overrides them", async () => {
+    const { w, l } = await twoPlayers({ start: false });
+    const { teamCodes } = require("../systems/players");
+    await w.say("100", "-ctn 1 sunrises meow");
+    await w.say("200", "-ctn sunrisers royal hyderabd");
+    assert.deepEqual(teamCodes(l), { A: "SM", B: "SRH" });
+    await w.say("200", "-abb roy");
+    await w.say("200", "-ctn Royal Blue Star Club");
+    await w.say("100", "-ctn 1 North Stars");
+    assert.deepEqual(teamCodes(l), { A: "NS", B: "ROY" });
+    await w.say("200", "-abb auto");
+    assert.equal(teamCodes(l).B, "RBS");
+    await setup.close(l);
+});
+
+test("team abbreviations stay short, distinct and separate from full names", async () => {
+    const { w, l } = await twoPlayers({start:false});
+    const { teamCodes } = require("../systems/players");
+    await w.say("100", "-ctn 1 Harbour");
+    await w.say("100", "-ctn 2 Harbour");
+    assert.deepEqual(teamCodes(l), { A:"HAR", B:"HAB" });
+    await w.say("100", "-abb 1 hxi");
+    await w.say("200", "-abb hxi");
+    assert.equal(l.teamBCode, null);
+    await w.say("200", "-abb rr");
+    await w.say("100", "-abb 1 ABCD");
+    assert.deepEqual(teamCodes(l), { A:"HXI", B:"RR" });
+    assert.equal(l.teamAName, "Harbour");
+    await w.say("100", "-abb 2 auto");
+    assert.equal(teamCodes(l).B, "HAR");
+    await setup.close(l);
+    const next = store.rematchLobby(l, "100");
+    assert.deepEqual(teamCodes(next), teamCodes(l));
+    await setup.close(next);
+});
+
 /** Put chosen people at each end of the current ball. */
 async function face(l, striker, bowler, role = "bat") {
     flow.clearTimers(l);
@@ -165,6 +201,8 @@ test("bug 6: three misses really move a batter to last, six are out", async () =
     await face(l, "100", bowler);
     const inn = engine.cur(l.match);
     await until(() => inn.afkBat["100"] === 3);
+    await until(() => w.channel.all.some(m => m.files?.[0]?.name === "retired.png"));
+    assert.equal(inn.stats["100"].out, false);
     assert.notEqual(inn.striker, "100");
     assert.equal(inn.order.at(-1), "100");
     inn.nonStriker = "100"; inn.afkBat["100"] = 5;
@@ -280,7 +318,7 @@ test("stats, leaderboards, history and saved scorecards", async () => {
     await w.say("100", "-history"); await w.say("100", "-raw"); await w.say("100", "-sb");
     const opened = await w.press("100", "hs", { values: [String(l.matchId)] });
     assert.equal(opened.replies[0].files[0].name, "scorecard.png");
-    for (const p of ["1", "2", "sum", "stats"]) {
+    for (const p of ["1", "2", "b1", "b2", "sum", "stats"]) {
         const page = await w.press("100", `sc:${l.matchId}:${p}`, { message: { embeds: [{ author: { name: "MID WICKET  •  SCORECARD" } }] } });
         assert(page.updated.files[0].attachment.length > 10000);
         assert.deepEqual(page.updated.attachments, [], "the old image is replaced");
@@ -372,7 +410,10 @@ test("the live card stays quiet", async () => {
     console.log(`${balls} balls, ${wickets} wickets: ${left.length} messages left in the channel, ${w.dms.length} DMs`);
     assert.equal(w.dms.length, 0);
     assert.equal(left.filter(m => /INNINGS$/.test(m.embeds?.[0]?.author?.name || "")).length, 0, "no old live cards are left behind");
-    assert(left.length <= wickets + 14);
+    const overs = l.match.innings.reduce((s, i) => s + Math.floor(i.balls/6), 0);
+    assert.equal(left.filter(m=>m.files?.[0]?.name==="over.png").length,overs);
+    assert.equal(left.filter(m=>m.files?.[0]?.name==="wicket.png").length,wickets);
+    assert(left.length <= wickets + overs + 14);
 });
 
 test("captains choose who's next, forfeits need the captain", async () => {

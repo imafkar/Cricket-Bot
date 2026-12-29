@@ -17,6 +17,10 @@ module.exports = {
     OPENERS_CHOICE_MS: 45 * 1000,       // captains choosing openers and the first bowler
     CHOICE_MS: 20 * 1000,               // captains choosing the next batter or bowler
     REMINDER_MS: 20 * 1000,             // "10 seconds left" nudge
+    RENDER_WORKERS: Math.max(1, Math.min(6, require("node:os").availableParallelism() - 1)),
+    UPLOAD_CONCURRENCY: 12,
+    QUIET_COUNTDOWN_AT: 100,           // from here, a card nobody has tapped yet skips its 2s and 1s updates
+    MAX_LIVE_MATCHES: 200,             // new games wait once this many are being played
     NEXT_BALL_MS: 3000,               // brief reveal before the next human pick
     BOT_BALL_DELAY_MS: 2000,            // pause between balls when only bots are involved
     CATCH_DELAY_MS: 1500,
@@ -24,6 +28,7 @@ module.exports = {
     IDLE_BALLS_BEFORE_PAUSE: 8,         // everyone AFK this many balls in a row -> pause
     NOTICE_MS: 10 * 1000,               // how long small error notices stay visible
 
+    WIDE_SCORE_STRIP: false,           // one continuous TV strip instead of two rows in chat
     REPOST_AFTER_MESSAGES: 5,           // move the live card down when chat buries it
     BATTER_AFK_RETIRE: 3,
     BATTER_AFK_OUT: 6,

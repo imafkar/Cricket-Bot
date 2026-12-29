@@ -22,6 +22,7 @@ async function mode({ message, command, user, args, lobby }) {
         const overs = Number(args[0] ?? 1);
         if (!Number.isInteger(overs) || overs < 1 || overs > config.MAX_OVERS || args.length > 1)
             return notice(message, "Use `-duel 1` to open a one-over duel.");
+        if (store.full()) return notice(message, actions.grounds);
         const game = store.createLobby({...ctx,hostId:user.id});
         store.addPlayer(game,user);
         game.teamA[0].role = "alr";
@@ -89,7 +90,7 @@ async function records({ message, user, command, args, lobby }) {
     if (command === "analysis") {
         const l = lobby?.match ? lobby : store.finished.get(message.channel.id);
         if (!l?.match) return notice(message,"Start a match or open a scorecard from `-history`.");
-        return send(message,views.scorecard(views.summarise(l),"sum","live",attachments(message)));
+        return send(message,await views.scorecard(views.summarise(l),"sum","live",attachments(message)));
     }
     if (command === "season") {
         const year = Number(args[0] ?? new Date().getUTCFullYear());

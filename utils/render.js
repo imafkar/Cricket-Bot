@@ -19,26 +19,37 @@ try {
 }
 
 // Sized so the text stays readable when a phone shrinks it to fit the chat.
-const W = 880, PAD = 36, IN = 24, INNER = W - PAD * 2;
-const INK = { bg: "#081823", panel: "#102634", raised: "#193747", line: "#2B4756", text: "#F2FAFE", soft: "#A6C0CD", A: "#4AB7FF", B: "#FFAC59", gold: "#88F4BB" };
+const W = 880, PAD = 20, IN = 22, INNER = W - PAD * 2;
+const arena = require("./arena");
+const INK = { bg: "#080E2A", panel: "#111E46", raised: "#21366C", line: "#405383", text: "#FFFFFF", soft: "#C2D1F5", A: "#44E4FF", B: "#FFAC42", gold: "#ffda55" };
 const FALLBACK = '"Segoe UI", "Noto Sans", "Noto Sans CJK SC", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Keep the stored name intact. Only abbreviate when the full name would be clipped.
+function fitName(name, fits) {
+    if (fits(name)) return name;
+    const parts = name.trim().split(/[\s_.]+/u).filter(Boolean);
+    if (parts.length > 1 && /[_.]official$/i.test(name)) parts.pop();
+    if (parts.length < 2) return name;
+    const surname = parts.pop();
+    const initials = parts.map(part => graphemes.segment(part).containing(0).segment.toUpperCase());
+    const abbreviated = [...initials, surname].join(" ");
+    if (fits(abbreviated)) return abbreviated;
+    const short = initials[0] + " " + surname;
+    if (fits(short)) return short;
+    return fits(surname) ? surname : short;
+}
 
 function page(height, width = W, plain = false) {
     const cv = canvas.createCanvas(width, Math.ceil(height)), g = cv.getContext("2d");
-    if (plain) { g.fillStyle = INK.bg; g.fillRect(0, 0, width, height); }
-    else {
-    const wash = g.createLinearGradient(0,0,W,260);
-    wash.addColorStop(0,"#0D2F38");
-    wash.addColorStop(1,INK.bg);
-    g.fillStyle = wash;
-    g.fillRect(0, 0, W, height);
-    g.fillStyle = INK.gold;
-    g.fillRect(0,0,196,6);
-    for (let i=0;i<9;i++) {
-        g.fillStyle = "rgba(136,244,187,0.055)";
-        const x = W - 240 + i*32;
-        g.beginPath(); g.moveTo(x,0); g.lineTo(x+13,0); g.lineTo(x-65,130); g.lineTo(x-78,130); g.fill();
-    }
+    g.fillStyle = INK.bg;
+    g.fillRect(0,0,width,height);
+    if (!plain) {
+        arena.header(g,width,146);
+        g.fillStyle = arena.gradient(g,0,0,0,146,"#090e3540","#080e2ac9");
+        g.fillRect(0,0,width,146);
+        arena.shape(g,INK.gold,0,0,190,0,180,8,0,8);
     }
     const p = {
         g,
@@ -51,13 +62,30 @@ function page(height, width = W, plain = false) {
             p.font(font, size);
             g.fillStyle = color;
             g.textAlign = align;
-            let chars = [...String(value)], shown = String(value);
-            while (g.measureText(shown).width > max && chars.length > 1) {
-                chars = chars.slice(0, -1);
-                shown = `${chars.join("").trimEnd()}…`;
+            let shown = String(value).replace(/[\r\n\t]+/g," ");
+            if (g.measureText(shown).width > max) {
+                const chars = Array.from(graphemes.segment(shown), part => part.segment);
+                while (g.measureText(shown).width > max && chars.length > 1) {
+                    chars.pop();
+                    shown = chars.join("").trimEnd() + "…";
+                }
             }
             g.fillText(shown, x, y);
             return g.measureText(shown).width;
+        },
+        player(name, x, y, options, prefix = "") {
+            const {font, min, size, isBot} = options;
+            const radius = isBot ? Math.round(size * .15) : 0;
+            const space = radius * 3, max = options.max - space;
+            const display = fitName(name, candidate => p.width(prefix + candidate, font, min) <= max);
+            const centered = options.align === "center";
+            const width = p.text(prefix + display, x + (centered ? space/2 : space), y, {...options,max});
+            if (isBot) {
+                const cx = x + radius - (centered ? (width+space)/2 : 0), cy = y - min*.36;
+                const ink = options.color === yellow.ink ? "#0057ba" : "#ffcd44";
+                arena.shape(g,ink,cx-radius,cy,cx,cy-radius,cx+radius,cy,cx,cy+radius);
+            }
+            return width + space;
         },
         width(value, font, size) { p.font(font, size); return g.measureText(value).width; },
         label: (value, x, y, extra = {}) => p.text(value, x, y, { font: "MW Label", size: 21, color: INK.soft, ...extra }),
@@ -134,69 +162,181 @@ function emojiImage(mark) {
 
 // ------------------------------------
 // LIVE SCOREBOARD
-// Every fact has one fixed place: the score top left, the last two numbers top right,
-// then batters and bowler in the same three columns, then six balls.
-// ------------------------------------
+// The same two sections sit side by side on wide screens and stack in chat.
+const boards = new WeakMap();
 
-const boards = new WeakMap(); // the same picture is reused until something on it changes
+const { teamCode } = require("../systems/players");
+
+function crest(p, x, code, color) {
+    const {g} = p;
+    g.save();
+    g.translate(x, 70);
+    for (let i = 0; i < 48; i++) {
+        g.rotate(Math.PI / 24);
+        p.box(0, 53, 2, i % 2 ? 9 : 16, "#ffffff40", 0);
+    }
+    p.dot(0, 0, 51, color, "#ffffff85");
+    for (const [scale, ink] of [[1, "#ffda72"], [.91, "#071f49"]]) {
+        g.save(); g.scale(scale,scale);
+        arena.shape(g,ink,-41,-28,0,-34,41,-28,36,15,0,45,-36,15);
+        g.restore();
+    }
+    p.text(code,0,11,{font:"MW Score",align:"center",size:35,min:22,max:65});
+    arena.shape(g,"#ffda72",-9,20,9,20,0,29);
+    g.restore();
+}
+
+const blue = { gradient: ["#002b76","#0066bd","#003d91"], ink: "#ffffff", score: "#ffdb65" };
+const yellow = { gradient: ["#f8b914","#ffec28","#ffcf09"], ink: "#07265d", score: "#00419c" };
+
+function lobbyImage({mode, teams, overs, toss, status}) {
+    if (!canvas) return null;
+    const count=Math.max(1,...teams.map(t=>t.players.length));
+    const rowH=count>7?55:65, top=218, bottom=top+count*rowH;
+    const p=page(bottom+77,W,true), {g}=p;
+    p.box(0,0,W,60,arena.gradient(g,0,0,W,0,"#142956","#080f25","#152854"),0);
+    headline(p,"MID WICKET",18,42,36,200);
+    p.label(mode.toUpperCase()+"   /   LOBBY",W/2,41,{...middle,size:31,max:366,min:25});
+    const stateColor=status==="IN PLAY"?"#74caff":"#63efbf";
+    const sw=p.width(status,"MW Label",29);
+    p.dot(W-37-sw,30,7,stateColor,INK.bg);
+    p.label(status,W-18,40,{...right,size:29,color:stateColor});
+    for(const [i,team] of teams.entries()) {
+        const x=i*440, t=theme(team.side), accent=highlight(team.side);
+        const align=i?"right":"left", anchor=i?750:130;
+        g.save(); g.beginPath(); g.rect(x,60,440,158); g.clip();
+        p.box(x,60,440,158,arena.gradient(g,0,60,0,218,...t.gradient),0);
+        for(let j=0;j<6;j++) {
+            const dx=x+(i?50:390)+(i?1:-1)*j*12;
+            arena.shape(g,"#ffffff30",dx,60,dx+4,60,dx+(i?86:-86),218,dx+(i?82:-90),218);
+        }
+        g.save(); g.translate(i?755:5,76); g.scale(.9,.9);
+        crest(p,67,team.code,t.gradient[0]); g.restore();
+        headline(p,team.name.toUpperCase(),anchor,141,54,245,{align,color:t.ink,min:32});
+        p.label(f.plural(team.players.length,"player").toUpperCase(),anchor,183,{align,size:32,color:t.ink});
+        g.restore();
+        for(let j=0;j<count;j++) {
+            const y=top+j*rowH, player=team.players[j], cy=y+rowH/2;
+            p.box(x,y,440,rowH,j%2?"#101e3c":"#0a152f",0);
+            p.box(x,y,5,rowH,accent,0);
+            if (!player) {
+                if(j===team.players.length) p.label("Open spot",x+220,cy+11,{...middle,size:32,color:"#9eafd0"});
+                continue;
+            }
+            const {n,name,role,captain,isBot}=player;
+            p.label(String(n).padStart(2,"0"),x+18,cy+10,{size:29,color:"#9eafd0"});
+            const width=p.player(name,x+62,cy+13,{font:"MW Label",size:38,min:28,max:captain?234:278,isBot});
+            if(captain) {
+                const cx=x+62+width+24;
+                p.dot(cx,cy,15,accent,INK.bg);
+                headline(p,"C",cx,cy+9,25,22,{...middle,color:INK.bg});
+            }
+            p.label(role,x+421,cy+11,{...right,size:30,color:accent});
+        }
+    }
+    arena.shape(g,"#08132e",389,139,414,95,466,95,491,139,466,183,414,183);
+    arena.slant(p,"VS",437,155,{...middle,size:47});
+    p.box(0,bottom,W,77,"#142650",0);
+    p.box(0,bottom,W,2,INK.line,0);
+    p.label("OVERS",20,bottom+48,{size:30});
+    headline(p,overs || "–",114,bottom+52,41,66);
+    p.box(197,bottom+16,2,44,INK.line,0);
+    p.label("TOSS",219,bottom+48,{size:30});
+    headline(p,toss,294,bottom+50,35,277);
+    p.box(586,bottom+16,2,44,INK.line,0);
+    p.label("C  Captain",610,bottom+48,{size:29});
+    arena.shape(g,"#ffcd44",762,bottom+38,769,bottom+31,776,bottom+38,769,bottom+45);
+    p.label("Bot",788,bottom+48,{size:29});
+    return p.done();
+}
+
+// Only the two team-colour backgrounds are retained per renderer.
+const ribbons = new Map();
+function ribbon(team) {
+    if (!ribbons.has(team)) {
+        const {gradient}=team;
+        const cv=canvas.createCanvas(800,140), g=cv.getContext("2d");
+        g.fillStyle=arena.gradient(g,0,0,0,140,...gradient); g.fillRect(0,0,800,140);
+        g.beginPath(); g.moveTo(0,45); g.quadraticCurveTo(210,114,800,98);
+        g.lineTo(800,112); g.quadraticCurveTo(360,130,0,76);
+        g.fillStyle=arena.gradient(g,0,0,800,0,"#ffffff35","#ffffff03","#ffffff17");
+        g.fill();
+        g.fillStyle="#061b4699";
+        for (const y of [0,136]) g.fillRect(0,y,800,4);
+        ribbons.set(team,cv);
+    }
+    return ribbons.get(team);
+}
 
 function liveImage(b, inn) {
     if (!canvas) return null;
     const key = JSON.stringify(b), hit = boards.get(inn);
     if (hit?.key === key) return hit.png;
 
-    const w = 800, L = 36, R = w - 36, team = INK[b.side], alert = "#FFCF35";
-    const band = b.catching ? "CATCH CHANCE" : b.need;
-    const top = 306, rowH = 72, rowsY = top + (band ? 98 : 0), overY = rowsY + b.rows.length * rowH + 20;
-    const p = page(overY + 122, w, true), { g } = p;
-
-    // Team, overs, score
-    p.box(L, 36, 26, 26, team, 6);
-    p.text(b.team, L + 42, 63, { font: "MW Score", size: 44, min: 30, max: 450 });
-    p.label(b.label, R, 61, { size: 32, align: "right" });
-    const scoreW = p.text(b.score, L - 4, 228, { font: "MW Score", size: 178, max: 470 });
-    p.text(`${b.overs} / ${b.of} overs`, L, 282, { font: "MW Strong", size: 36, color: INK.soft });
-
-    // What each side played last ball
-    if (b.played) {
-        const { bat, bowl, tag } = b.played, box = 118, gap = 18, x2 = R - box, x1 = x2 - gap - box;
-        const edge = tag === "OUT" ? "#FF5A5F" : tag ? alert : null;
-        [[x1, "BAT", bat], [x2, "BOWL", bowl]].forEach(([x, name, n]) => {
-            if (edge) p.box(x - 5, 119, box + 10, box + 10, edge, 21);
-            p.box(x, 124, box, box, INK.raised, 16);
-            p.text(n, x + box / 2, 215, { font: "MW Score", size: 92, align: "center" });
-            p.label(name, x + box / 2, 111, { size: 28, align: "center" });
-        });
-        const text = tag || (b.played.bat ? `+${b.played.bat}` : "NO RUN");
-        p.text(text, (x1 + R) / 2, 284, { font: "MW Score", size: 40, align: "center", color: edge || INK.text });
-    }
-
-    // The one thing that matters most right now
-    if (band) {
-        p.box(L, top, R - L, 78, b.catching ? alert : team, 14);
-        p.text(band, w / 2, top + 57, { font: "MW Score", size: 50, align: "center", color: "#071C2B", max: R - L - 40, min: 34 });
-    }
-
-    // Batters and bowler
-    const rows = b.catching ? [b.rows[0], { tag: "FIELD", name: b.catching, big: "", small: "" }, ...b.rows.slice(1).filter(x => x.tag === "BOWL")].slice(0, b.rows.length) : b.rows;
-    rows.forEach((row, i) => {
-        const y = rowsY + i * rowH, strong = Boolean(row.tag), ink = strong ? INK.text : INK.soft;
-        if (row.on) p.box(L, y + 3, R - L, rowH - 6, INK.raised, 12);
-        p.label(row.tag, L + 20, y + 49, { size: 32, color: row.tag === "BOWL" ? INK.soft : row.tag === "FIELD" ? alert : team });
-        p.text(row.name, L + 124, y + 50, { font: strong ? "MW Strong" : "MW Body", size: 40, min: 30, max: 340, color: row.open ? alert : ink });
-        p.text(row.big, R - 138, y + 53, { font: "MW Score", size: 50, align: "right", color: ink });
-        p.text(row.small, R - 20, y + 50, { size: 32, align: "right", color: INK.soft });
+    const w = b.wide ? 1600 : 800, h = b.wide ? 140 : 280;
+    const p = page(h + (b.need ? 60 : 0), w, true), {g} = p;
+    const batting = teamCode(b.code || b.team), bowling = teamCode(b.opponentCode || b.opponent || (b.side === "A" ? "Team B" : "Team A"));
+    const [bat, bowl] = b.side === "B" ? [blue,yellow] : [yellow,blue];
+    const right = {align:"right"}, center = {align:"center"};
+    let ink = bat.ink;
+    const type = (value,x,y,size,max,extra={}) => p.text(value,x,y,{
+        font:"MW Score",size,min:Math.round(size*.7),max,color:ink,...extra
+    });
+    g.drawImage(ribbon(bat),0,0);
+    crest(p,67,batting,bat.gradient[0]);
+    type(batting,132,69,53,89);
+    type(b.score.replace("/", "-"),230,70,69,126,{color:bat.score});
+    type("vs "+bowling,132,121,40,105);
+    type(b.overs+" / "+b.of,354,121,40,116,right);
+    p.box(367,19,3,102,ink+"70",0);
+    const batters = b.rows.slice(0,-1);
+    batters.forEach((row,i)=>{
+        const y = batters.length === 1 ? 87 : 57+i*62;
+        if (row.on) arena.shape(g,ink,382,y-29,405,y-15,382,y,389,y-15);
+        p.player(row.name.toUpperCase(),414,y,{font:"MW Label",size:46,min:32,max:225,color:ink,isBot:row.isBot});
+        type(row.big,719,y,51,73,right);
+        type(row.small.replace(/^off /,""),782,y,38,54,{...right,color:ink+"e0"});
     });
 
-    // Six balls, always in the same six places
-    p.rule(L, overY, R - L);
-    for (let i = 0; i < 6; i++) {
-        const cx = L + 38 + i * 88, cy = overY + 62, mark = b.over.marks[i];
-        if (mark !== undefined) g.drawImage(badge(mark, 76), cx - 38, cy - 38);
-        else { g.strokeStyle = INK.line; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 34, 0, Math.PI * 2); g.stroke(); }
+    g.save();
+    g.translate(b.wide ? 800 : 0,b.wide ? 0 : 140);
+    g.drawImage(ribbon(bowl),0,0);
+    ink = "#ffffff";
+    const shade = g.createLinearGradient(0,0,265,0);
+    shade.addColorStop(0,"#092455"); shade.addColorStop(.19,"#06132c");
+    shade.addColorStop(.87,"#06132c"); shade.addColorStop(1,"#06132c00");
+    p.box(0,0,265,140,shade,0);
+    type(b.catching ? "CATCH" : "RUN-RATE",122,54,42,212,center);
+    if (b.catching) p.player(b.catching,122,119,{...center,isBot:b.catchingBot,font:"MW Score",size:45,min:32,max:214});
+    else type(b.rate || "–",122,119,70,214,center);
+    p.box(244,19,3,102,"#ffffff70",0);
+    ink = bowl.ink;
+    const bowler = b.rows.at(-1);
+    p.player(bowler.name.toUpperCase(),266,57,{font:"MW Label",size:46,min:32,max:229,color:ink,isBot:bowler.isBot});
+    type(bowler.big,600,57,51,99,right);
+    type(bowler.small.replace(/ ov$/,""),674,57,37,58,right);
+    for (let i=0; i<6; i++) {
+        const mark=b.over.marks[i], x=267+i*54;
+        g.strokeStyle=ink+"bb"; g.lineWidth=3;
+        g.strokeRect(x,73,47,49);
+        if (mark === undefined) continue;
+        const boundary = mark === "4" || mark === "6";
+        const fill = boundary ? timeline.colours[mark] : mark === "W" ? "#39001e" : "#fff";
+        p.box(x,73,47,49,fill,0);
+        if (boundary && bowl === yellow) {
+            g.strokeStyle = yellow.ink;
+            g.lineWidth = 4;
+            g.strokeRect(x,73,47,49);
+        }
+        type(mark,x+23.5,113,43,44,{...center,color:mark==="W" ? "#fff" : "#230e23"});
     }
-    p.label(b.over.title, R, overY + 48, { size: 28, align: "right" });
-    p.text(b.over.total || "0 runs", R, overY + 92, { font: "MW Strong", size: 36, align: "right" });
+    type(b.over.total || "0 runs",633,108,32,80,center);
+    crest(p,735,bowling,bowl.gradient[0]);
+    g.restore();
+    if (b.need) {
+        p.box(0,h,w,60,"#06132c",0);
+        type(b.need,w/2,h+45,46,w-28,{...center,color:"#ffda55"});
+    }
 
     const png = p.done();
     boards.set(inn, { key, png });
@@ -207,124 +347,147 @@ function liveImage(b, inn) {
 // WICKET
 // ------------------------------------
 
+function drawCatch(p, {fielder, bowler, keeper, fielderBot, bowlerBot}, x, y, detail) {
+    const marker = keeper ? " (wk)" : "";
+    const markerSize = Math.min(32,detail.size);
+    const markerWidth = p.width(marker,detail.font,markerSize);
+    const gap = 18, available = detail.max-gap;
+    const max = available/2 - markerWidth/2;
+    const caught = p.player(fielder,x,y,{...detail,max,isBot:fielderBot},"c ");
+    if (keeper) p.text(marker,x+caught,y,{...detail,size:markerSize});
+    const offset = caught+markerWidth+gap;
+    p.player(bowler,x+offset,y,{...detail,max:detail.max-offset,isBot:bowlerBot},"b ");
+}
+
 function wicketImage(w) {
     if (!canvas) return null;
-    const p = page(420, 800, true), { g } = p, red = "#C8202F", white = "#FFFFFF";
-    g.fillStyle = red;
-    g.fillRect(0, 0, 800, 330);
+    const p = page(140,800,true), {g} = p;
+    const team = w.side === "B" ? blue : yellow;
+    const accent = team === blue ? yellow : blue;
+    p.box(0,0,800,140,arena.gradient(g,0,0,0,140,...team.gradient),0);
+    for (const x of [0,792]) p.box(x,0,8,140,accent.score,0);
+    crest(p,75,teamCode(w.code || w.team),team.gradient[0]);
 
-    // Picture on the right
-    g.save();
-    g.beginPath(); g.rect(480, 0, 320, 330); g.clip();
-    // A white cricket ball: one straight seam with a row of stitches either side
-    const ball = (x, y, r) => {
-        g.save(); g.translate(x, y); g.rotate(0.5);
-        g.fillStyle = "#FFF6E6"; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.clip();
-        g.strokeStyle = "#15323F"; g.lineWidth = r * 0.09;
-        g.beginPath(); g.moveTo(0, -r); g.lineTo(0, r); g.stroke();
-        g.setLineDash([r * 0.13, r * 0.13]);
-        for (const dx of [-0.2, 0.2]) { g.beginPath(); g.moveTo(dx * r, -r); g.lineTo(dx * r, r); g.stroke(); }
-        g.restore();
-    };
-    const streaks = (x, y, angle) => {
-        g.save(); g.translate(x, y); g.rotate(angle); g.fillStyle = "rgba(255,255,255,0.35)";
-        [[-20, 90], [0, 130], [20, 80]].forEach(([dy, len]) => { g.beginPath(); g.roundRect(-len - 44, dy - 4, len, 8, 4); g.fill(); });
-        g.restore();
-    };
-    if (w.kind === "BOWLED") {
-        const stick = (x, y, angle, len, thick) => { g.save(); g.translate(x, y); g.rotate(angle); g.fillStyle = white; g.beginPath(); g.roundRect(-thick / 2, -len, thick, len, thick / 2); g.fill(); g.restore(); };
-        stick(580, 330, -0.36, 190, 20);
-        stick(640, 336, 0.05, 200, 20);
-        stick(700, 330, 0.42, 190, 20);
-        stick(560, 96, 1.1, 58, 12);
-        stick(716, 74, -0.8, 58, 12);
-        streaks(628, 118, 0.5);
-        ball(634, 122, 30);
-    } else if (w.kind === "CAUGHT") {
-        // Two cupped hands under the ball
-        g.fillStyle = white;
-        for (const side of [-1, 1]) {
-            g.save(); g.translate(640, 0); g.scale(side, 1);
-            g.beginPath(); g.moveTo(6, 262);
-            g.bezierCurveTo(60, 262, 88, 226, 96, 176);
-            g.bezierCurveTo(100, 150, 134, 154, 130, 184);
-            g.bezierCurveTo(124, 244, 104, 286, 74, 306); g.lineTo(74, 340); g.lineTo(6, 340); g.closePath(); g.fill();
-            g.restore();
-        }
-        g.fillStyle = red; g.fillRect(637, 262, 6, 78);
-        streaks(640, 172, Math.PI / 2);
-        ball(640, 190, 46);
+    // Weight the last name more heavily when the whole name fits.
+    const name = w.name.trim().toUpperCase();
+    const split = name.lastIndexOf(" ") + 1;
+    const first = name.slice(0,split), last = name.slice(split);
+    const width = p.width(first,"MW Label",58);
+    if (!w.isBot && width + p.width(last,"MW Score",58) <= 460) {
+        p.label(first,150,65,{size:58,color:team.ink});
+        p.text(last,150+width,65,{font:"MW Score",size:58,color:team.ink});
     } else {
-        g.strokeStyle = white; g.lineWidth = 18; g.lineCap = "round";
-        g.beginPath(); g.arc(640, 170, 98, 0, Math.PI * 2); g.stroke();
-        g.beginPath(); g.moveTo(640, 108); g.lineTo(640, 170); g.lineTo(684, 196); g.stroke();
+        p.player(name,150,65,{font:"MW Score",size:58,min:38,max:460,color:team.ink,isBot:w.isBot});
     }
-    g.restore();
-
-    p.text("OUT!", 32, 168, { font: "MW Score", size: 176, color: white });
-    p.text(w.name, 36, 238, { font: "MW Score", size: 58, min: 36, max: 440, color: white });
-    const runs = p.text(w.runs, 36, 304, { font: "MW Score", size: 58, color: white });
-    p.text(`off ${w.balls}`, 36 + runs + 14, 304, { font: "MW Strong", size: 38, color: white });
-
-    p.text(w.how, 36, 389, { font: "MW Strong", size: 38, min: 26, max: 470 });
-    const sw = p.text(w.score, 764, 393, { font: "MW Score", size: 54, align: "right" });
-    p.box(764 - sw - 42, 359, 24, 24, INK[w.side], 6);
+    p.box(144,79,475,51,arena.gradient(g,0,79,0,130,...accent.gradient),0);
+    const detail = {font:"MW Label",size:42,min:31,color:accent.ink};
+    if (w.catchCredit) {
+        drawCatch(p,w.catchCredit,157,118,{...detail,min:28,max:450});
+    } else {
+        const prefix = w.how.match(/^(?:Bowled|Caught) by /)?.[0] || "";
+        p.player(w.how.slice(prefix.length),157,118,{...detail,max:450,isBot:w.creditBot},prefix);
+    }
+    p.box(626,18,2,104,team.ink+"55",0);
+    const runs = String(w.runs), balls = String(w.balls);
+    const runSize = runs.length > 2 ? 62 : 76;
+    const ballSize = balls.length > 2 ? 33 : 40;
+    const runWidth = p.width(runs,"MW Score",runSize);
+    const start = 710 - (runWidth + 8 + p.width(balls,"MW Label",ballSize))/2;
+    p.text(runs,start,75,{font:"MW Score",size:runSize,color:team.score});
+    p.label(balls,start+runWidth+8,75,{size:ballSize,color:team.ink});
+    p.label("SR "+(w.balls ? f.strikeRate(w.runs,w.balls) : "–"),710,119,
+        {size:36,align:"center",color:team.ink});
     return p.done();
 }
 
-// Full match summary and run chart.
+// Broadcast scorecards share the live strip's colours and team codes.
+const theme = side => side === "A" ? yellow : blue;
+const highlight = side => side === "A" ? "#ffdf41" : "#65c6ff";
+const codeFor = (s, side) => s.codes?.[side] || teamCode(s.teams[side]);
+const right = {align:"right"}, middle = {align:"center"};
+function headline(p, value, x, y, size, max, extra = {}) {
+    p.text(value,x,y,{font:"MW Score",size,min:Math.round(size*.68),max,...extra});
+}
+function masthead(p,s,title) {
+    const {g}=p;
+    p.box(0,0,W,64,arena.gradient(g,0,0,W,0,"#132f77","#080d26","#133465"),0);
+    p.box(0,62,W,2,arena.gradient(g,0,0,W,0,"#2362d7","#ffdf8a","#2362d7"),0);
+    headline(p,title,20,46,41,495);
+    const mode = s.superOver ? "SUPER OVER" : f.plural(s.overs,"over").toUpperCase();
+    p.label("MID WICKET   /   "+mode,W-20,44,{...right,size:30,max:325,min:23});
+}
+function teamBar(p,s,side,y,score,overs) {
+    const {g}=p, t=theme(side);
+    p.box(0,y,W,98,arena.gradient(g,0,0,W,0,t.gradient[1],t.gradient[0],"#0a1028","#05091a"),0);
+    g.save(); g.translate(7,y); g.scale(.7,.7);
+    crest(p,68,codeFor(s,side),t.gradient[0]);
+    g.restore();
+    headline(p,s.teams[side].toUpperCase(),111,y+64,51,420,{color:t.ink});
+    p.label(overs,551,y+60,{size:31,color:INK.text,max:120,min:24});
+    headline(p,score,W-17,y+71,70,172,{...right,color:highlight(side)});
+    p.box(0,y+96,W,2,highlight(side),0);
+}
+function tableLine(p,side,y,h,active=false) {
+    const t=theme(side);
+    const colors = active ? t.gradient : [t.gradient[0]+"55","#0b112b","#090f27",t.gradient[0]+"38"];
+    p.box(0,y,W,h,arena.gradient(p.g,0,0,W,0,...colors),0);
+    p.rule(0,y+h-1,W);
+}
+function leaders(inn) {
+    const st=inn.stats;
+    const bats=[...inn.batted].sort((a,b)=>st[b].runs-st[a].runs || st[a].balls-st[b].balls);
+    const bowls=inn.bowlers.filter(id=>st[id].ballsBowled)
+        .sort((a,b)=>st[b].wickets-st[a].wickets || st[a].runsConceded/st[a].ballsBowled-st[b].runsConceded/st[b].ballsBowled);
+    return {bats, bowls};
+}
+
 function resultImage(summary, { chart = false } = {}) {
     if (!canvas) return null;
-    const top = 140, ph = 404, cy = top + ph + 20, ch = 286;
-    const p = page(chart ? cy + ch + PAD : top + ph + PAD), { g } = p, who = whoIn(summary);
-
-    p.label(`${summary.superOver ? "SUPER OVER" : `${summary.live ? "LIVE" : "FULL TIME"}  /  ${f.plural(summary.overs, "over").toUpperCase()}`}`, PAD, 58, { size: 26 });
-    p.label("MID WICKET", PAD + INNER,58,{align:"right",color:INK.gold,size:26});
-    p.text(summary.result || "Match in progress", PAD, 110, { font: "MW Score", size: 50, min: 32, max: INNER });
-
-    const pw = (INNER - 20) / 2;
-    summary.innings.slice(0, 2).forEach((inn, i) => {
-        const x = PAD + i * (pw + 20);
-        p.box(x, top, pw, ph, INK.panel);
-        p.box(x + IN, top + 26, 20, 20, INK[inn.batting], 5);
-        p.text(summary.teams[inn.batting], x + 56, top + 47, { font: "MW Strong", size: 32, min: 22, max: pw - 80 });
-        p.text(`${inn.score}/${inn.wickets}`, x + IN - 2, top + 146, { font: "MW Score", size: 100 });
-        p.text(`${f.overs(inn.balls)} ov`, x + pw - IN, top + 144, { size: 28, color: INK.soft, align: "right" });
-
-        const bats = [...inn.batted].sort((a, b) => inn.stats[b].runs - inn.stats[a].runs || inn.stats[a].balls - inn.stats[b].balls).slice(0, 2);
-        const bowls = inn.bowlers.filter(id => inn.stats[id].ballsBowled)
-            .sort((a, b) => inn.stats[b].wickets - inn.stats[a].wickets || inn.stats[a].runsConceded - inn.stats[b].runsConceded).slice(0, 2);
-        const list = (ids, y, value) => {
-            p.rule(x + IN, y, pw - IN * 2);
-            ids.forEach((id, n) => {
-                p.text(who(id), x + IN, y + 42 + n * 44, { size: 30, min: 24, max: pw - 170 });
-                p.text(value(inn.stats[id]), x + pw - IN, y + 43 + n * 44, { font: "MW Score", size: 36, align: "right" });
-            });
-        };
-        list(bats, top + 176, st => `${st.runs}${st.out ? "" : "*"}`);
-        list(bowls, top + 290, st => `${st.wickets}-${st.runsConceded}`);
+    const sections=summary.innings.slice(0,2).map(inn=>{
+        const {bats,bowls}=leaders(inn);
+        return {inn,bats,bowls,count:Math.min(4,Math.max(1,bats.length,bowls.length))};
     });
-
-    if (summary.innings.length === 1) {
-        const inn = summary.innings[0], x = PAD + pw + 20, left = 6*summary.overs - inn.balls;
-        p.box(x,top,pw,ph,INK.panel);
-        p.label(summary.mode === "chase" ? "TARGET  /  " + summary.target : "INNINGS SNAPSHOT",x+IN,top+44,{color:INK.gold,size:24});
-        const recent = inn.worm.slice(-6);
-        const rows = [["RUN RATE",f.economy(inn.score,inn.balls)],
-            ["BALLS LEFT",left],["LAST " + recent.length + " BALLS", (inn.score-(inn.worm.at(-7)?.s || 0))+" runs"],
-            [inn.solo ? "WICKETS" : "PARTNERSHIP",inn.solo ? inn.wickets : inn.partnership.runs + " (" + inn.partnership.balls + ")"]];
-        rows.forEach(([key,v],i) => {
-            const y = top+82+i*76;
-            p.rule(x+IN,y,pw-IN*2);
-            p.label(key,x+IN,y+47);
-            p.text(v,x+pw-IN,y+50,{align:"right",font:"MW Score",size:36});
-        });
+    const single=sections.length===1;
+    const cy=64+sections.reduce((h,s)=>h+143+s.count*53,0)+(single?78:0)+80, ch=286;
+    const p=page(chart?cy+ch+PAD:cy,W,true), {g}=p, who=whoIn(summary);
+    masthead(p,summary,"MATCH SUMMARY");
+    let y=64;
+    for (const {inn,bats,bowls,count} of sections) {
+        teamBar(p,summary,inn.batting,y,inn.score+"-"+inn.wickets,f.overs(inn.balls)+" OV");
+        y+=98;
+        for (const [x,side,labels] of [[0,inn.batting,["BATTING","R","B"]],[440,inn.bowling,["BOWLING","W–R","OV"]]]) {
+            [16,358,423].forEach((dx,i)=>p.label(labels[i],x+dx,y+31,{size:26,color:highlight(side),align:i?"right":"left"}));
+        }
+        y+=45;
+        for(let i=0;i<count;i++,y+=53) {
+            tableLine(p,inn.batting,y,53);
+            p.box(440,y,440,52,arena.gradient(g,440,0,880,0,"#0b112b","#0b112b",theme(inn.bowling).gradient[0]+"55"),0);
+            p.box(439,y,2,53,INK.line,0);
+            for(const [x,id] of [[0,bats[i]],[440,bowls[i]]]) {
+                if(!id) continue;
+                const st=inn.stats[id];
+                p.player(who(id).toUpperCase(),x+16,y+39,{font:"MW Label",size:38,min:28,max:230,isBot:summary.players[id]?.isBot});
+                headline(p,x?st.wickets+"-"+st.runsConceded:st.runs+(st.out?"":"*"),x+358,y+40,42,104,right);
+                p.label(x?f.overs(st.ballsBowled):st.balls,x+423,y+38,{...right,size:33,max:56,min:25});
+            }
+        }
     }
+    if (single) {
+        const inn=summary.innings[0], recent=inn.worm.slice(-6);
+        const info=[summary.target ? "TARGET  "+summary.target : "BALLS LEFT  "+(6*summary.overs-inn.balls),
+            "RUN RATE  "+f.economy(inn.score,inn.balls),
+            "LAST "+recent.length+" BALLS  "+(inn.score-(inn.worm.at(-7)?.s || 0)),
+            inn.solo ? "WKTS  "+inn.wickets : "STAND  "+inn.partnership.runs+" ("+inn.partnership.balls+")"];
+        info.forEach((v,i)=>headline(p,v,110+i*220,y+50,31,210,{...middle,color:INK.soft}));
+        y+=78;
+    }
+    p.box(0,y,W,80,arena.gradient(g,0,0,W,0,"#0c1c41","#1547a8","#0c1c41"),0);
+    headline(p,(summary.result || "Match in progress").toUpperCase(),W/2,y+54,45,W-32,middle);
     if (!chart) return p.done();
     // Runs over time, one line per team
     p.box(PAD, cy, INNER, ch, INK.panel);
-    p.label("TOTAL RUNS BY OVER", PAD + IN, cy + 38);
-    p.text("Dots are wickets", PAD + INNER - IN, cy + 38, { size: 20, color: INK.soft, align: "right" });
+    p.label("TOTAL RUNS BY OVER", PAD + IN, cy + 38,{size:28});
+    p.text("Dots are wickets", PAD + INNER - IN, cy + 38, { size: 25, color: INK.soft, align: "right" });
     const px = PAD + 72, py = cy + 66, plotW = INNER - 288, plotH = ch - 116;
     const maxRuns = Math.max(4, ...summary.innings.map(i => i.score)), step = niceStep(maxRuns), topRun = Math.ceil(maxRuns / step) * step;
     const X = b => px + b / (summary.overs * 6) * plotW, Y = r => py + plotH - r / topRun * plotH;
@@ -336,14 +499,14 @@ function resultImage(summary, { chart = false } = {}) {
     for (let o = overStep; o <= summary.overs; o += overStep) p.text(o, X(o * 6), py + plotH + 30, { size: 20, color: INK.soft, align: "center" });
     const ends = [];
     for (const inn of summary.innings.slice(0, 2)) {
-        g.strokeStyle = INK[inn.batting];
+        g.strokeStyle = highlight(inn.batting);
         g.lineWidth = 3;
         g.lineJoin = g.lineCap = "round";
         g.beginPath();
         g.moveTo(X(0), Y(0));
         inn.worm.forEach((q, i) => g.lineTo(X(i + 1), Y(q.s)));
         g.stroke();
-        inn.worm.forEach((q, i) => { if (q.w) p.dot(X(i + 1), Y(q.s), 5, INK[inn.batting]); });
+        inn.worm.forEach((q, i) => { if (q.w) p.dot(X(i + 1), Y(q.s), 5, highlight(inn.batting)); });
         ends.push({ y: Y(inn.score), inn });
     }
     // Names in a column on the right, nudged apart if the scores are close.
@@ -356,8 +519,8 @@ function resultImage(summary, { chart = false } = {}) {
     }
     for (const e of ends) {
         const lx = px + plotW + 20;
-        p.box(lx, e.y - 7, 14, 14, INK[e.inn.batting], 3);
-        p.text(summary.teams[e.inn.batting], lx + 22, e.y + 7, { font: "MW Strong", size: 20, max: PAD + INNER - 20 - lx - 22 });
+        p.box(lx, e.y - 7, 14, 14, highlight(e.inn.batting), 3);
+        p.text(codeFor(summary,e.inn.batting), lx + 22, e.y + 7, { font: "MW Strong", size: 26, max: PAD + INNER - 20 - lx - 22 });
     }
     return p.done();
 }
@@ -366,65 +529,133 @@ function resultImage(summary, { chart = false } = {}) {
 // ONE INNINGS
 // ------------------------------------
 
-function inningsImage(summary, index) {
+// Group the cumulative run history into overs, including the current partial over.
+function overBars(inn, bowlerId) {
+    const bars=[];
+    inn.worm.forEach((ball,i)=>{
+        if (bowlerId && ball.bowlerId!==bowlerId) return;
+        const number=Math.floor(i/6)+1;
+        if (bars.at(-1)?.number!==number) bars.push({number,runs:0,wickets:0});
+        const bar=bars.at(-1);
+        bar.runs+=ball.s-(inn.worm[i-1]?.s || 0);
+        bar.wickets+=ball.w;
+    });
+    return bars;
+}
+function chartBars(p,bars,side,x,y,w,h) {
+    const accent=highlight(side);
+    const max=Math.max(6,...bars.map(bar=>bar.runs));
+    const step=Math.min(49,(h-10)/Math.max(1,bars.length));
+    p.box(x,y,w,h,"#0b1431",0);
+    if (!bars.length) return;
+    for (let i=0;i<=3;i++) p.box(x+38+(w-93)*i/3,y,1,h,INK.line,0);
+    bars.forEach(({number,runs,wickets},i)=>{
+        const cy=y+6+step*(i+.5), size=Math.min(28,step*.94);
+        p.label(number,x+29,cy+size*.33,{...right,size});
+        const length=(w-93)*runs/max;
+        p.box(x+38,cy-step*.24,Math.max(2,length),step*.48,accent,0);
+        p.label(runs,x+w-8,cy+size*.33,{...right,size,color:INK.text});
+        if(wickets) {
+            const cx=x+48+length;
+            p.dot(cx,cy,Math.min(step*.35,10),"#fff","#0b1431");
+            if(wickets>1) headline(p,wickets,cx,cy+6,18,14,{...middle,color:INK.bg});
+        }
+    });
+}
+function inningsFooter(p,inn,y,code) {
+    p.box(0,y,W,83,"#050a1d",0);
+    p.box(0,y,W,3,highlight(inn.batting),0);
+    p.label("OVERS  "+f.overs(inn.balls),20,y+54,{size:37,color:INK.text});
+    p.label("RUN RATE  "+f.economy(inn.score,inn.balls),234,y+54,{size:36,color:INK.text});
+    p.label(code || "TOTAL",554,y+53,{size:33,max:105});
+    headline(p,inn.score+"-"+inn.wickets,W-19,y+63,66,192,{...right,color:highlight(inn.batting)});
+}
+function inningsImage(summary,index) {
     if (!canvas) return null;
-    const inn = summary.innings[index], who = whoIn(summary), color = INK[inn.batting];
-    const current = summary.live && index === summary.innings.length - 1;
-    const bowlers = inn.bowlers.filter(id => inn.stats[id].ballsBowled);
-    const x = PAD + IN, right = PAD + INNER - IN, wide = INNER - IN * 2, gap = 18, head = 176;
-    const batRow = 78, bowlRow = 60;
-    const batH = 70 + inn.batted.length * batRow + 10, bowlH = 70 + Math.max(1, bowlers.length) * bowlRow + 10;
-    const p = page(78 + head + gap + batH + gap + bowlH + PAD);
-    const title = summary.superOver ? "SUPER OVER" : summary.mode === "chase" ? "CHASE" : `${index === 0 ? "FIRST" : "SECOND"} INNINGS`;
-    p.label(title, PAD, 58, { size: 32 });
-    if (current) p.label("LIVE", PAD + INNER, 58, { size: 32, color: INK.gold, align: "right" });
-    let y = 78;
-
-    p.box(PAD, y, INNER, head, INK.panel);
-    const score = `${inn.score}/${inn.wickets}`, scoreW = p.width(score, "MW Score", 132);
-    p.text(score, right, y + 136, { font: "MW Score", size: 132, align: "right" });
-    p.box(x, y + 42, 26, 26, color, 6);
-    p.text(summary.teams[inn.batting], x + 42, y + 72, { font: "MW Score", size: 48, min: 30, max: wide - scoreW - 66 });
-    p.text(`${f.overs(inn.balls)} / ${summary.overs} overs`, x, y + 132, { font: "MW Strong", size: 34, color: INK.soft });
-    y += head + gap;
-
-    const c1 = right - 120, c2 = right;
-    p.box(PAD, y, INNER, batH, INK.panel);
-    p.label("BATTING", x, y + 48, { size: 30, color });
-    p.label("RUNS", c1, y + 48, { size: 28, align: "right" });
-    p.label("BALLS", c2, y + 48, { size: 28, align: "right" });
-    let row = y + 70;
-    for (const id of inn.batted) {
-        const st = inn.stats[id], here = current && (id === inn.striker || id === inn.nonStriker);
-        const retired = current && !st.out && !here;
-        p.rule(x, row, wide);
-        p.text(who(id), x, row + 38, { font: "MW Strong", size: 36, min: 28, max: 500 });
-        p.text(st.dismissal || (here ? "batting" : retired ? "retired" : "not out"), x, row + 66, { size: 24, color: st.out ? INK.soft : INK.gold, max: 500 });
-        p.text(`${st.runs}${st.out ? "" : "*"}`, c1 + (st.out ? 0 : p.width("*", "MW Score", 48)), row + 56, { font: "MW Score", size: 48, align: "right" });
-        p.text(st.balls, c2, row + 54, { size: 34, color: INK.soft, align: "right" });
-        row += batRow;
-    }
-    y += batH + gap;
-
-    const b1 = right - 250, b2 = right - 120;
-    p.box(PAD, y, INNER, bowlH, INK.panel);
-    p.label("BOWLING", x, y + 48, { size: 30, color: INK[inn.bowling] });
-    [["WKTS", b1], ["RUNS", b2], ["OVERS", right]].forEach(([t, cx]) => p.label(t, cx, y + 48, { size: 28, align: "right" }));
-    row = y + 70;
-    if (!bowlers.length) p.text("No balls bowled yet", x, row + 40, { size: 30, color: INK.soft });
-    for (const id of bowlers) {
-        const st = inn.stats[id];
-        p.rule(x, row, wide);
-        p.text(who(id), x, row + 42, { font: "MW Strong", size: 34, min: 26, max: 400 });
-        p.text(st.wickets, b1, row + 45, { font: "MW Score", size: 44, align: "right" });
-        p.text(st.runsConceded, b2, row + 43, { size: 34, align: "right" });
-        p.text(f.overs(st.ballsBowled), right, row + 43, { size: 34, color: INK.soft, align: "right" });
-        row += bowlRow;
-    }
+    const inn=summary.innings[index], side=inn.batting, who=whoIn(summary);
+    const current=summary.live && index===summary.innings.length-1;
+    const ids=[...inn.batted,...inn.order.filter(id=>!inn.batted.includes(id))];
+    const bars=overBars(inn), rowH=Math.max(74,Math.ceil(26*bars.length/ids.length));
+    const end=207+ids.length*rowH, p=page(end+83,W,true);
+    masthead(p,summary,(current?"LIVE  /  ":"")+(index?"2ND":"1ST")+" INNINGS");
+    teamBar(p,summary,side,64,inn.score+"-"+inn.wickets,f.overs(inn.balls)+" OV");
+    for(const [txt,x] of [["BATTING",18],["RUNS",466],["BALLS",554],["RUNS BY OVER",674]])
+        p.label(txt,x,194,{size:28,color:highlight(side)});
+    ids.forEach((id,i)=>{
+        const y=207+i*rowH, st=inn.stats[id], played=inn.batted.includes(id);
+        const here=current && (id===inn.striker || id===inn.nonStriker);
+        const active=played && !st.out && (here || !current);
+        const ink=active?theme(side).ink:INK.text;
+        tableLine(p,side,y,rowH,active);
+        p.player(who(id).toUpperCase(),18,y+rowH/2-1,{font:"MW Score",size:39,min:29,max:416,color:ink,isBot:summary.players[id]?.isBot});
+        const detail={font:"MW Label",size:30,min:24,max:425,color:active?ink:INK.soft};
+        const wicket=inn.fow?.find(item=>item.batterId===id);
+        const line=y+rowH/2+29;
+        if (wicket?.bowlerId && wicket.fielderId) {
+            drawCatch(p,{fielder:who(wicket.fielderId),bowler:who(wicket.bowlerId),
+                fielderBot:summary.players[wicket.fielderId]?.isBot, bowlerBot:summary.players[wicket.bowlerId]?.isBot,
+                keeper:summary.players[wicket.fielderId]?.role==="wk"},18,line,detail);
+        } else if(wicket?.bowlerId) p.player(who(wicket.bowlerId),18,line,{...detail,isBot:summary.players[wicket.bowlerId]?.isBot},"b ");
+        else p.text(st.dismissal || (!played ? current?"YET TO BAT":"DID NOT BAT" : here?"BATTING":current?"RETIRED":"NOT OUT"),18,line,detail);
+        if (!played) return;
+        headline(p,st.runs,526,y+rowH/2+16,48,78,{...right,color:ink});
+        p.label(st.balls,611,y+rowH/2+13,{...right,size:37,color:ink});
+    });
+    chartBars(p,bars,side,633,207,247,end-207);
+    inningsFooter(p,inn,end,codeFor(summary,inn.batting));
     return p.done();
 }
 
-// ------------------------------------
+function bowlingImage(summary,index) {
+    if (!canvas) return null;
+    const inn=summary.innings[index], side=inn.bowling, who=whoIn(summary);
+    const bowlers=inn.bowlers.filter(id=>inn.stats[id].ballsBowled);
+    const lead=leaders(inn).bowls[0];
+    const bars=lead && inn.worm.every(ball=>ball.bowlerId) ? overBars(inn,lead) : [];
+    const y0=211+Math.max(1,bowlers.length)*60;
+    const panelH=lead ? Math.max(135,48+bars.length*30) : 0;
+    const end=y0+panelH+124, p=page(end+83,W,true);
+    masthead(p,summary,(index?"2ND":"1ST")+" INNINGS  /  BOWLING");
+    teamBar(p,summary,side,64,inn.wickets+" W",f.overs(inn.balls)+" OV");
+    const cols=[380,516,652,800];
+    p.box(0,162,W,49,theme(side).gradient[1],0);
+    p.label("BOWLER",18,197,{size:29,color:theme(side).ink});
+    ["OVERS","RUNS","WKTS","ECON"].forEach((t,i)=>p.label(t,cols[i],197,{...middle,size:29,color:theme(side).ink}));
+    if(!lead) p.label("No balls bowled yet",18,254,{size:32});
+    bowlers.forEach((id,i)=>{
+        const y=211+i*60,st=inn.stats[id];
+        tableLine(p,side,y,60);
+        p.player(who(id).toUpperCase(),18,y+43,{font:"MW Label",size:39,min:28,max:290,isBot:summary.players[id]?.isBot});
+        const values=[f.overs(st.ballsBowled),st.runsConceded,st.wickets,(6*st.runsConceded/st.ballsBowled).toFixed(2)];
+        values.forEach((v,j)=>headline(p,v,cols[j],y+44,41,j===3?132:110,{...middle,color:j===2?highlight(side):INK.text}));
+    });
+    if (lead) {
+        const st=inn.stats[lead];
+        p.box(0,y0,W,panelH,"#0b1530",0);
+        p.box(0,y0,360,panelH,arena.gradient(p.g,0,y0,0,y0+panelH,...theme(side).gradient),0);
+        const mid=y0+panelH/2;
+        p.label("LEADING BOWLER",19,mid-21,{size:29,color:theme(side).ink});
+        p.player(who(lead).toUpperCase(),18,mid+30,{font:"MW Score",size:46,min:32,max:326,color:theme(side).ink,isBot:summary.players[lead]?.isBot});
+        headline(p,st.wickets+"-"+st.runsConceded,502,mid+24,66,147,right);
+        if (bars.length) {
+            p.label("RUNS BY OVER",710,y0+32,{...middle,size:27});
+            chartBars(p,bars,side,548,y0+38,322,panelH-38);
+        } else p.label(f.overs(st.ballsBowled)+" OVERS",710,mid+14,{...middle,size:39});
+    }
+    const fy=y0+panelH;
+    p.label("FALL OF WICKETS",18,fy+34,{size:29,color:highlight(side)});
+    if(!inn.fow.length) p.label("No wickets",18,fy+91,{size:36});
+    const slot=Math.min(124,W/Math.max(1,inn.fow.length));
+    inn.fow.forEach((w,i)=>{
+        const cx=(i+.5)*slot;
+        p.box(i*slot,fy+44,slot-2,76,INK.panel,0);
+        headline(p,w.score,cx,fy+84,39,slot-6,middle);
+        p.label(w.over,cx,fy+111,{...middle,size:25});
+    });
+    inningsFooter(p,inn,end,codeFor(summary,inn.batting));
+    return p.done();
+}
+
 // EVERY PLAYER'S FIGURES
 // ------------------------------------
 
@@ -436,7 +667,7 @@ function statsImage(summary) {
             .map(id => ({ id, st: totalsFor(summary.innings, id) }))
             .sort((a, b) => b.st.runs - a.st.runs || b.st.wickets - a.st.wickets || b.st.catches - a.st.catches)
     }));
-    const rowH = 56, height = t => 78 + t.rows.length * rowH + 10;
+    const rowH = 60, height = t => 78 + t.rows.length * rowH + 10;
     const p = page(112 + teams.reduce((s, t) => s + height(t) + 18, 0) + PAD - 18);
     const x = PAD + IN, right = PAD + INNER - IN, wide = INNER - IN * 2, cols = [["RUNS", right - 300], ["BOWLING", right - 128], ["CATCHES", right]];
     p.text("PLAYER STATS", PAD, 80, { font: "MW Score", size: 54 });
@@ -444,7 +675,8 @@ function statsImage(summary) {
 
     let y = 112;
     for (const team of teams) {
-        p.box(PAD, y, INNER, height(team), INK.panel);
+        p.box(PAD, y, INNER, height(team), INK.panel, 0);
+        p.box(PAD, y, INNER, 78, "#143486", 0);
         p.box(x, y + 28, 22, 22, INK[team.side], 5);
         p.text(summary.teams[team.side], x + 36, y + 53, { font: "MW Score", size: 38, min: 24, max: 300 });
         for (const [label, cx] of cols) p.label(label, cx, y + 52, { size: 28, align: "right" });
@@ -452,12 +684,12 @@ function statsImage(summary) {
         for (const { id, st } of team.rows) {
             const star = summary.potm?.id === id;
             p.rule(x, row, wide);
-            p.text(`${star ? "★ " : ""}${whoIn(summary)(id)}`, x, row + 40, { font: "MW Strong", size: 32, min: 25, max: 330, color: star ? INK.gold : INK.text });
+            p.player(whoIn(summary)(id), x, row + 43, { font: "MW Label", size: 39, min: 29, max: 330, isBot:summary.players[id]?.isBot, color: star ? INK.gold : INK.text }, star ? "★ " : "");
             const values = [
                 summary.innings.some(i => i.batted.includes(id)) ? `${st.runs}${st.out ? "" : "*"} (${st.balls})` : "–",
                 st.ballsBowled ? `${st.wickets}-${st.runsConceded}` : "–", st.catches || "–"
             ];
-            values.forEach((v, i) => p.text(v, cols[i][1], row + 41, { font: "MW Score", size: 36, align: "right", color: v === "–" ? INK.line : INK.text }));
+            values.forEach((v, i) => p.text(v, cols[i][1], row + 41, { font: "MW Score", size: 39, min: 28, max: 135, align: "right", color: v === "–" ? INK.soft : INK.text }));
             row += rowH;
         }
         y += height(team) + 18;
@@ -469,48 +701,106 @@ function statsImage(summary) {
 // PLAYER OF THE MATCH
 // ------------------------------------
 
+function trophy(p,x,y) {
+    const {g}=p;
+    g.save();
+    g.translate(x,y);
+    const metal=arena.gradient(g,-64,0,64,0,"#ad5d0e","#ffda66","#fff6c0","#ffc538","#ac580e","#ffe694");
+    const edge=arena.gradient(g,-78,0,78,0,"#ffd255","#fff9ce","#d6921b","#fff0a0","#e2960d");
+    // Open handles, fluted bowl and a stepped plinth.
+    for (const sign of [-1,1]) {
+        g.save(); g.scale(sign,1);
+        g.beginPath(); g.moveTo(48,-66); g.lineTo(82,-66);
+        g.bezierCurveTo(82,-20,59,-6,30,-1);
+        g.strokeStyle=edge; g.lineWidth=10; g.lineJoin="round"; g.stroke();
+        g.restore();
+    }
+    g.fillStyle=metal;
+    g.beginPath(); g.moveTo(-58,-79);
+    g.bezierCurveTo(-54,-20,-46,5,-13,19);
+    g.quadraticCurveTo(-5,47,-33,57);
+    g.lineTo(33,57); g.quadraticCurveTo(5,47,13,19);
+    g.bezierCurveTo(46,5,54,-20,58,-79);
+    g.closePath(); g.fill();
+    p.box(-63,-86,126,11,edge,5);
+    p.box(-18,16,36,7,edge,3);
+    p.box(-38,54,76,9,edge,4);
+    p.box(-47,63,94,20,"#101933",3);
+    p.box(-34,67,68,11,metal,2);
+    p.box(-52,82,104,7,edge,2);
+    const points=[];
+    for(let i=0;i<10;i++){
+        const angle=i*Math.PI/5, r=i%2?10:23;
+        points.push(r*Math.sin(angle),-34-r*Math.cos(angle));
+    }
+    arena.shape(g,"#7b400b",...points);
+    g.restore();
+}
+
 async function potmImage(summary, avatar = null) {
     if (!canvas || !summary.potm) return null;
-    const { id, stats: st } = summary.potm, player = summary.players[id], color = INK[player.side];
-    const p = page(436), { g } = p;
-    p.box(PAD, PAD, INNER, 436 - PAD * 2, INK.panel);
-
-    // Picture, or initials
-    const cx = PAD + 122, cy = PAD + 122, r = 78;
-    g.fillStyle = INK.gold; g.beginPath(); g.arc(cx, cy, r + 5, 0, Math.PI * 2); g.fill();
-    g.fillStyle = INK.raised; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
-    let picture = null;
-    if (avatar) try { picture = await canvas.loadImage(avatar); } catch { /* initials it is */ }
-    if (picture) {
-        g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
-        g.drawImage(picture, cx - r, cy - r, r * 2, r * 2);
-        g.restore();
-    } else {
-        const words = player.name.split(/[\s_]+/).filter(Boolean);
-        const initials = ((words[0]?.[0] || "?") + (words.length > 1 ? [...words.at(-1)][0] : "")).toUpperCase();
-        p.text(initials, cx, cy + 25, { font: "MW Score", size: 72, align: "center" });
+    const {id,stats:st}=summary.potm, player=summary.players[id], side=player.side;
+    const team=theme(side), rows=[];
+    if (st.balls || st.out || (!st.ballsBowled && !st.catches && summary.innings.some(i=>i.batted.includes(id)))) {
+        rows.push([["RUNS",st.runs+(st.out?"":"*")],["BALLS",st.balls],["STRIKE RATE",st.balls?f.strikeRate(st.runs,st.balls):"–"]]);
+    }
+    if (st.ballsBowled) rows.push([["BOWLING",st.wickets+"-"+st.runsConceded],["OVERS",f.overs(st.ballsBowled)],["ECONOMY",(st.runsConceded*6/st.ballsBowled).toFixed(2)]]);
+    const fieldOnly=!rows.length;
+    if (fieldOnly) rows.push([["CATCHES",st.catches || 0]]);
+    const rowH=rows.length===1?166:136, top=252;
+    const p=page(top+rowH*rows.length+6,W,true), {g}=p;
+    let portrait=null;
+    if (avatar && !player.isBot) {
+        try { portrait=await canvas.loadImage(avatar); } catch { /* The trophy works on its own. */ }
     }
 
-    const x = PAD + 236, max = PAD + INNER - IN - x;
-    p.label("PLAYER OF THE MATCH", x, PAD + 76, { size: 26, color: INK.gold });
-    p.text(player.name, x, PAD + 142, { font: "MW Score", size: 66, min: 40, max });
-    p.box(x, PAD + 168, 18, 18, color, 5);
-    p.text(summary.teams[player.side], x + 30, PAD + 186, { size: 25, color: INK.soft, max: max - 30 });
+    p.box(0,0,W,top,arena.gradient(g,0,0,W,0,"#112f68","#08132d","#050c21","#102b56"),0);
+    const gold=arena.gradient(g,0,0,W,0,"#c28a23","#fff2a9","#e2a436","#fff7ba");
+    p.box(0,0,W,6,gold,0);
+    g.save(); g.beginPath(); g.rect(0,6,W,top-6); g.clip();
+    g.translate(123,128);
+    for(let i=0;i<64;i++){
+        g.rotate(Math.PI/32);
+        arena.shape(g,i%2?"#ffe58210":"#b6dcff0b",0,0,190,-5,190,5);
+    }
+    for(const radius of [108,115,146]) {
+        g.beginPath(); g.arc(0,0,radius,0,2*Math.PI);
+        g.strokeStyle=radius===108?"#ffe49a96":"#ffffff2e"; g.lineWidth=2; g.stroke();
+    }
+    g.restore();
+    trophy(p,123,128);
+    const start=265, max=portrait?417:590;
+    p.label("PLAYER OF THE MATCH",start,66,{size:43,color:"#ffdb71",max,min:34});
+    p.box(start,83,max,2,gold,0);
+    p.player(player.name.toUpperCase(),start,165,{font:"MW Score",size:89,min:51,max,isBot:player.isBot});
+    if (portrait) {
+        const cx=780, cy=96, r=72;
+        p.dot(cx,cy,r,INK.panel,"#ffdd7a");
+        g.save(); g.beginPath(); g.arc(cx,cy,r,0,Math.PI*2); g.clip();
+        const size=Math.min(portrait.width,portrait.height);
+        g.drawImage(portrait,(portrait.width-size)/2,(portrait.height-size)/2,size,size,cx-r,cy-r,r*2,r*2);
+        g.restore();
+    }
+    arena.shape(g,arena.gradient(g,0,185,0,top,...team.gradient),251,187,W,187,W,top,220,top);
+    const catches=st.catches && !fieldOnly;
+    headline(p,summary.teams[side].toUpperCase(),start,234,42,catches?378:590,{color:team.ink});
+    if (catches) {
+        p.box(666,198,2,43,team.ink+"66",0);
+        headline(p,st.catches===1?"1 CATCH":st.catches+" CATCHES",856,233,36,172,{...right,color:team.ink});
+    }
 
-    // What they did
-    const batted = summary.innings.some(i => i.batted.includes(id));
-    const tiles = [];
-    if (batted) tiles.push(["RUNS", `${st.runs}${st.out ? "" : "*"}`, `off ${f.plural(st.balls, "ball")}`]);
-    if (st.ballsBowled) tiles.push(["BOWLING", `${st.wickets}-${st.runsConceded}`, `${f.overs(st.ballsBowled)} overs`]);
-    if (st.catches) tiles.push(["CATCHES", String(st.catches), st.drops ? `${st.drops} dropped` : ""]);
-    const ty = PAD + 232, th = 108, gap = 12, tw = (INNER - IN * 2 - gap * (tiles.length - 1)) / tiles.length;
-    tiles.forEach(([label, big, small], i) => {
-        const tx = PAD + IN + i * (tw + gap);
-        p.box(tx, ty, tw, th, INK.raised, 10);
-        p.text(big, tx + 18, ty + 88, { font: "MW Score", size: 84, min: 50, max: tw - 150 });
-        p.label(label, tx + tw - 18, ty + 46, { size: 28, color: INK.gold, align: "right" });
-        p.text(small, tx + tw - 18, ty + 86, { size: 24, min: 18, color: INK.soft, align: "right", max: 150 });
+    rows.forEach((stats,i)=>{
+        const y=top+i*rowH;
+        p.box(0,y,W,rowH,arena.gradient(g,0,y,0,y+rowH,"#14264b","#070f26"),0);
+        p.box(0,y,W,2,"#52709a",0);
+        stats.forEach(([label,value],j)=>{
+            const width=W/stats.length, cx=(j+.5)*width;
+            if(j) p.box(j*width,y+22,2,rowH-44,"#56709a",0);
+            p.label(label,cx,y+42,{...middle,size:33,color:"#d1e1ff"});
+            headline(p,value,cx,y+rowH-20,rowH-57,width-26,{...middle,color:j?INK.text:"#ffdc70"});
+        });
     });
+    p.box(0,top+rowH*rows.length,W,6,gold,0);
     return p.done();
 }
 
@@ -518,7 +808,7 @@ function profileImage(user, c, scope) {
     if (!canvas) return null;
     const p = page(402);
     p.label("MID WICKET   /   " + scope.toUpperCase() + "   /   PLAYER FORM",PAD,52,{size:24,color:INK.gold});
-    p.text(user.name,PAD,117,{font:"MW Score",size:62,min:38,max:500});
+    p.player(user.name,PAD,117,{font:"MW Score",size:62,min:38,max:500});
     p.label("LATEST FIRST",W-PAD,52,{align:"right"});
     c.form.forEach((game,i) => {
         const x = W-PAD-232+i*48;
@@ -529,12 +819,12 @@ function profileImage(user, c, scope) {
     tiles.forEach(([label,n],i) => {
         const x = PAD + i*205;
         p.box(x,151,193,133,INK.panel);
-        p.label(label,x+20,190);
-        p.text(n,x+20,259,{font:"MW Score",size:66,max:154});
+        p.label(label,x+20,190,{size:32});
+        p.text(n,x+20,259,{font:"MW Score",size:72,min:42,max:154});
     });
-    p.label(c.matches + " PLAYED   /   " + c.streak + " WIN STREAK   /   " + c.potm + " MATCH AWARDS",PAD,326,{size:24,color:INK.gold});
+    p.label(c.matches + " PLAYED   /   " + c.streak + " WIN STREAK   /   " + c.potm + " MATCH AWARDS",PAD,326,{size:31,max:INNER,min:25,color:INK.gold});
     p.text(c.badges.join("   •   ") || "Your first badge is within reach",PAD,367,{max:INNER,size:25,min:20});
     return p.done();
 }
 
-module.exports = { liveImage, wicketImage, emojiImage, profileImage, available: () => Boolean(canvas), resultImage, inningsImage, statsImage, potmImage };
+module.exports = { lobbyImage, liveImage, wicketImage, emojiImage, profileImage, available: () => Boolean(canvas), resultImage, inningsImage, bowlingImage, statsImage, potmImage };
