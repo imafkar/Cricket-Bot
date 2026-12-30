@@ -4,6 +4,7 @@
 
 - Added role-based protection, progressive repeat penalties, defensive zeros, hat-trick bowling, half-run drops and private catch history.
 - Added bowling budgets, AFK recovery, ranked cooldowns, deputy elections and two consent-based human replacements per side.
+- Rebuilt **-help** as 17 topic pages covering lineups, the toss, modes, cups, leaderboards, every command and troubleshooting. **-help <topic or command>** opens the matching page.
 - Updated Discord help and the [match guide](RULES.md). SQLite creates afk_events on startup.
 
 # Mid Wicket v3.4.0

@@ -88,7 +88,9 @@ function awaitCaptain(lobby, toss, side, answer) {
 async function startToss(lobby) {
     const toss = lobby.toss = { uid: require("node:crypto").randomBytes(4).toString("hex"), stage: "CALL", callerTeam: flip("A", "B"), call: null, result: null, winner: null, decision: null, messageId: null };
     refresh(lobby);
-    const sent = await discord.post(lobby, views.tossCard(lobby));
+    const card = views.tossCard(lobby, discord.canAttach(lobby));
+    let sent = await discord.post(lobby, card);
+    if (!sent && card.files?.length) sent = await discord.post(lobby, views.tossCard(lobby,false));
     if (!sent) { if (lobby.toss === toss) lobby.toss = null; return refresh(lobby); }
     toss.messageId = sent.id;
     store.save(lobby);

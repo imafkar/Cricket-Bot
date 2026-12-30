@@ -3,6 +3,9 @@ const {createCanvas,loadImage}=require("@napi-rs/canvas");
 const fs=require("node:fs"),views=require("../utils/views"),store=require("../systems/lobbies");
 const engine=require("../systems/engine"),prep=require("../commands/preparation");
 async function build(){
+    const signature=require("../utils/signature"),icons=new Map();
+    for(const key of signature.keys) icons.set(signature.emojiName(key),await loadImage(signature.file(key)));
+    signature.useEmojis(signature.keys.map((key,i)=>({name:signature.emojiName(key),id:"1122334455667788"+(10+i)})));
     const l=store.createLobby({guildId:"preview",channelId:"preview",hostId:"1"});
     ["Arjun Rao","Zara Khan","Mira Shah","Yash Gill","Dev Patel","Ishan Roy","Leon Sen","Max Ali"].forEach((name,i)=>store.addPlayer(l,{id:String(i+1),name}));
     Object.assign(l,{teamAName:"Harbour XI",teamBName:"Southern Stars",overs:5,toss:{winner:"A",decision:"BAT",stage:"DONE"}});
@@ -11,7 +14,7 @@ async function build(){
     prep.open({reply:p=>{captain=p}},l,{id:"1"},"captain");
     l.match=engine.createMatch(l,"A").match;
     for(const bat of [4,1,6,2])engine.applyBall(l,l.match,{bat,bowl:3});
-    l.match.ball={id:5,phase:"BAT",bat:3,bowl:null,deadline:Date.now()+25000};
+    l.match.ball={id:5,phase:"BALL",bat:3,bowl:null,deadline:Date.now()+25000};
     const play=views.matchCard(l);
     const cv=createCanvas(2208,1260),g=cv.getContext("2d");
     g.scale(2,2);
@@ -43,12 +46,15 @@ async function build(){
             for(const r of card.components){
                 let x=14;
                 for(const b of r.components){
-                    const d=b.data,caption=(d.emoji?.name?d.emoji.name+" ":"")+d.label;
+                    const d=b.data,icon=icons.get(d.emoji?.name);
+                    const caption=(!icon&&d.emoji?.name?d.emoji.name+" ":"")+(d.label||"");
                     g.font='bold 15px "Segoe UI","Segoe UI Emoji",sans-serif';
-                    const width=Math.max(36,Math.ceil(g.measureText(caption).width)+22);
+                    const extra=icon?(caption?25:20):0;
+                    const width=Math.max(36,Math.ceil(g.measureText(caption).width)+22+extra);
                     g.globalAlpha=d.disabled ? .5 : 1;
                     rect(x,y,width,36,["","#5865f2","#42444b","#158050","#ce364a"][d.style],8);
-                    text(caption,x+(width-g.measureText(caption).width)/2,y+24,15,"#fff",true);
+                    if(icon)g.drawImage(icon,x+11,y+8,20,20);
+                    if(caption)text(caption,x+(width+extra-g.measureText(caption).width)/2,y+24,15,"#fff",true);
                     x+=width+8;g.globalAlpha=1;
                 }
                 y+=44;

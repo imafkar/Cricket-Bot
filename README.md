@@ -31,7 +31,17 @@ In a private test channel try **-help**, then **-quick 2 4 normal**. The bot use
 
 The live graphic stacks two broadcast strips in chat. The first shows the teams, score, overs and batters. The arrow marks the striker. The second shows run rate, bowling figures and six deliveries. Set **WIDE_SCORE_STRIP** to true in config.js for a single horizontal strip. See [chat](samples/live.png) and [wide](samples/wide.png) previews. Above it is one line saying what to do now. The number buttons stay in place between balls and switch off during the three-second countdown. To change the countdown, set **NEXT_BALL_MS** in config.js. Zero skips it.
 
+**Design 05 mobile controls** · [Preview the lobby, cap and keypad](samples/mobile-layout.png) or [see the role icons](samples/scout-roles.png). On startup the bot fetches its own Discord application emojis. It creates missing `mw05_` entries from **assets/signature/** in the background. It never edits existing entries or uses server emoji slots. The number icons switch together when all seven numbers are available. New cards and edits pick up icons automatically. If an upload fails, the next startup retries missing files.
+
+Set `MW_EMOJI_UPLOAD=0` to use existing icons without creating any. With `CRICKET_TEXT_ONLY=1` the bot skips the emoji setup. To regenerate the artwork locally with canvas installed, run `node tests/signature-sample.js`. The toss buttons and `node tests/toss-sample.js` animation share the same coin drawing.
+
 Without graphics or Attach Files, the same facts appear as text. For that text version you can add the eight PNGs in **assets/timeline/** to your Discord application's emoji collection, named without .png. Coloured circles are used otherwise.
+
+Wicket cards show the dismissed player’s Discord avatar with a gold ring and team badge, alongside their score and dismissal. Bots and unavailable photos use the team crest. [Preview the mobile wicket cards](samples/wicket-pfp-preview.png).
+
+**-scout** and **-scout @player** show the player’s last six completed picks in the current innings publicly in the match channel. Both Scout views include batting figures (runs, balls, strike rate) or bowling figures (wickets, runs conceded, overs, economy). **OUT** marks a batting dismissal and **W** marks a bowling wicket. The history resets each innings and the command stops at full time.
+
+The **Scout button** opens a private Discord embed for the current striker or bowler. It shows their opponent’s last six resolved picks in the current innings. See **-help scout** or the [mobile guide](COMMANDS.md#scout).
 
 Open **-sb** for separate [batting](samples/innings.png) and [bowling](samples/bowling.png) pages. Each horizontal bar shows runs in an over. A white dot marks a wicket, with a number for multiple wickets. The bowling chart shows the leading bowler's overs. The [match summary](samples/result.png) pairs each batting side with the opposing bowlers.
 
@@ -59,7 +69,7 @@ To take another snapshot, run **npm run backup** from the installed project. Cop
 - **-cup create 4** starts a four-person knockout. Others enter with **-cup join**. Use **-cup start** for the draw and first duel. The bracket advances automatically. Use **-cup next** when the next pair is ready.
 - **-analysis**, **-profile**, **-season** and **-history** show the match and career views.
 
-Read [COMMANDS.md](COMMANDS.md) for rules, eligibility, settings and the full command guide. [TESTING.md](TESTING.md) covers offline verification and a live smoke test. See [CHANGELOG.md](CHANGELOG.md) for the release notes. Seven generated example graphics are in **samples/**.
+Read [COMMANDS.md](COMMANDS.md) for rules, eligibility, settings and the full command guide. [TESTING.md](TESTING.md) covers offline verification and a live smoke test. See [CHANGELOG.md](CHANGELOG.md) for the release notes. Generated example graphics are in **samples/**.
 
 ## Operations
 

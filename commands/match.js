@@ -15,6 +15,17 @@ const playing = lobby => ["LIVE", "PAUSED"].includes(lobby?.match?.status);
 const NO_MATCH = "There's no match on yet.";
 
 const handlers = {
+    async scout({ message, user, args, lobby }) {
+        if (lobby?.match?.status !== "LIVE" || lobby.match.result)
+            return notice(message,"Use `-scout` in a channel with a live match.");
+        const id = args.length ? args[0].match(/^<@!?(\d+)>$/)?.[1] : user.id;
+        if (!id || args.length > 1)
+            return notice(message,"Use `-scout` for yourself or `-scout @player` for one player.");
+        const player = findPlayer(lobby,id) || lobby.outgoing?.[id];
+        if (!player) return notice(message,"That player isn't in this match.");
+        return send(message,require("../utils/scout").playerReport(lobby,player));
+    },
+
     // Brings the card back to the bottom, and restarts a paused match.
     async live({ message, user, lobby }) {
         if (!playing(lobby)) return notice(message, NO_MATCH);

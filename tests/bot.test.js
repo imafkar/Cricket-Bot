@@ -135,9 +135,10 @@ test("bot matches of every size finish, add up, and free the channel", async () 
 test("bug 1: the channel is free after a match, and rematch keeps the teams", async () => {
     const { w, l } = await twoPlayers({ overs: 1 });
     flow.setAuto(l, findPlayer(l, "100"), true); flow.setAuto(l, findPlayer(l, "200"), true);
-    await until(() => l.match.status === "DONE" && w.channel.all.some(m => m.components?.some(r => r.components.some(c => c.custom_id === "rm~" + l.id))));
+    await until(() => l.match.status === "DONE" && w.channel.all.some(m => m.components?.some(r => r.components.some(c => c.custom_id?.startsWith("sc:")))));
     assert.equal(w.lobby(), undefined);
-    await w.press("200", "rm");
+    assert.ok(!w.channel.all.some(m => m.components?.some(r => r.components.some(c => c.custom_id?.startsWith("rm")))), "no rematch button");
+    await w.say("200", "-rematch");
     assert.deepEqual(w.lobby().teamA.map(p => p.id), l.teamA.map(p => p.id));
     assert.equal(w.lobby().overs, 1);
     assert.equal(findPlayer(w.lobby(), "100").auto, false);
@@ -209,6 +210,37 @@ test("bug 5: captains always play for the team they lead", async () => {
     await setup.close(l);
 });
 
+test("only captains assign roles, and captains kick only from their own team", async () => {
+    const { w, l } = await twoPlayers({ start: false });
+    const mate = l.teamA.find(p => p.isBot), rival = l.teamB.find(p => p.isBot);
+    l.captainA = "100"; l.captainB = "200";
+    const roles = () => l.teamA.concat(l.teamB).map(p => p.id + p.role).join();
+    const number = p => l.teamA.concat(l.teamB).indexOf(p) + 1;
+    const role = p => p.role === "bowl" ? "bat" : "bowl";
+
+    let before = roles();
+    await w.say("100", `-a ${number(rival)} ${role(rival)}`);
+    assert.equal(roles(), before, "the host can't set the other team's roles");
+    await w.say("300", `-a ${number(rival)} ${role(rival)}`, { admin: true });
+    assert.equal(roles(), before, "nor can an admin");
+    await w.say("200", `-a ${number(rival)} ${role(rival)}`);
+    assert.notEqual(roles(), before, "their captain can");
+
+    await w.say("200", `-kick ${number(mate)}`);
+    assert.ok(l.teamA.includes(mate), "not from the other team");
+    await w.say("200", "-kick 1");
+    assert.ok(findPlayer(l, "100"), "never the host");
+    await w.say("300", `-kick ${number(mate)}`);
+    assert.ok(l.teamA.includes(mate), "ordinary users can't kick");
+    await w.say("200", `-kick ${number(rival)}`);
+    assert.ok(!l.teamB.includes(rival), "captain kicks own player");
+    await w.say("100", `-kick ${number(l.teamB.find(p => p.isBot))}`);
+    await w.say("100", `-kick ${number(mate)}`);
+    assert.ok(!l.teamA.includes(mate), "host kicks from either team");
+    assert.equal(l.teamB.length, 2);
+    await setup.close(l);
+});
+
 test("bug 6: three misses really move a batter to last, six are out", async () => {
     config.PICK_TIMEOUT_MS = 150; config.IDLE_BALLS_BEFORE_PAUSE = 99;
     const { w, l } = await twoPlayers();
@@ -232,7 +264,7 @@ test("bug 8 and 9: no @everyone in names, no raw bot ids", async () => {
     const { w, l } = await twoPlayers({ start: false });
     await w.say("100", "-ctn 1 @everyone");
     assert.equal(l.teamAName, "@everyone");
-    await w.say("100", "-cc 2"); await w.say("100", "-a 2 bowl"); await w.start("100");
+    await w.say("100", "-a 2 bowl"); await w.say("100", "-cc 2"); await w.start("100");
     await until(() => l.match?.ball);
     assert.doesNotMatch(w.channel.text(), /@everyone|<@BOT/);
     await setup.close(l);

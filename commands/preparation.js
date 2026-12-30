@@ -1,6 +1,7 @@
 // Each private menu carries the squad version and a compact, unsaved draft.
 const {StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,ButtonStyle}=require("discord.js");
 const {row,button,embed}=require("../utils/views");
+const signature=require("../utils/signature");
 const {safe,plural}=require("../utils/format");
 const {allPlayers,canManage,teamOf,captainOf,teamName,sideOf}=require("../systems/players");
 const {ROLE_ORDER,ROLE_INFO,assignRoles,autoAssignRoles}=require("../systems/roleManager");
@@ -38,7 +39,7 @@ function settings(l){
     return card("Match settings","Choose overs, squad size and bot difficulty. Changes save immediately.",
         menu(id("overs"),"Overs",Array.from({length:config.MAX_OVERS},(_,i)=>opt(i+1,plural(i+1,"over"),l.overs===i+1))),
         menu(id("size"),"Players per team",[opt(0,"Flexible · 4–11 per side",!l.teamSize),...sizes.map(n=>opt(n,n+"v"+n,n===l.teamSize))]),
-        menu(id("level"),"Bot difficulty",config.DIFFICULTIES.map(k=>opt(k,"Bots · "+k,k===l.difficulty))),
+        menu(id("level"),"Bot difficulty",config.DIFFICULTIES.map(k=>({...opt(k,"Bots · "+k,k===l.difficulty),...signature.option("bots")}))),
         row(button(id("names"),"Team names & abbreviations"),button(id("close"),"Close")));
 }
 function names(l){
@@ -59,7 +60,7 @@ function captain(l,s,page="home",draft="",moving=""){
     const id=a=>code(l,s,a),team=teamOf(l,s),plan=l.plans?.[s]||{};
     const back=button(id("home"),"Back");
     const title=safe(teamName(l,s),30)+" · "+team.length+" players";
-    const pick=(p,selected=false)=>({...opt(p.id,(p.isBot?"◆ ":"")+p.name,selected),description:ROLE_INFO[p.role].name});
+    const pick=(p,selected=false)=>({...opt(p.id,(p.isBot?"◆ ":"")+p.name,selected),...signature.role(p.role),description:ROLE_INFO[p.role].name});
     const order=battingOrder(team,plan).map(uid=>team.findIndex(p=>p.id===uid).toString(16)).join("");
     const list=(seq,roles)=>[...seq].map((n,i)=>{
         const j=parseInt(n,16),p=team[j];
@@ -80,7 +81,10 @@ function captain(l,s,page="home",draft="",moving=""){
         draft=draft||order;
         const person=team.find(p=>p.id===moving);
         return card("Batting order","The first two open. Select a player, then a position.\n"+list(draft),
-            menu(id("move:"+draft),"Select player",team.map(p=>pick(p,p.id===moving))),
+            menu(id("move:"+draft),"Select player",[...draft].map((n,i)=>{
+                const p=team[parseInt(n,16)];
+                return {...pick(p,p.id===moving),description:ROLE_INFO[p.role].name+" · No. "+(i+1)+(i<2?" · Opener":"")};
+            })),
             ...(person?[menu(id("position:"+draft+":"+moving),"Move to position",team.map((_,i)=>opt(i,"Position "+(i+1))))]:[]),
             row(button(id("saveOrder:"+draft),"Save order",green),button(id("autoOrder"),"Auto order"),back));
     }
@@ -93,7 +97,7 @@ function captain(l,s,page="home",draft="",moving=""){
     }
     const counts=ROLE_ORDER.map(r=>ROLE_INFO[r].name+" "+team.filter(p=>p.role===r).length).join(" · ");
     return card("Captain · "+title,counts+"\n"+list(order)+"\n-# ◆ Bot · Ready is optional",
-        row(button(id("roles"),"Roles",blue),button(id("order"),"Batting"),button(id("bowling"),"Bowling")),
+        row(button(id("roles"),"Roles",blue),button(id("order"),"Batting",ButtonStyle.Secondary,{icon:"bat"}),button(id("bowling"),"Bowling",ButtonStyle.Secondary,{icon:"bowl"})),
         row(button(id("ready"),ready(l,s)?"Unready":"Ready",green),button(id("auto"),"Auto lineup"),button(id("reset"),"Reset")),
         row(button(id("close"),"Close")));
 }

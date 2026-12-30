@@ -29,22 +29,25 @@ async function play(command, before = () => {}) {
     return { w, l };
 }
 const names = m => (m.files || []).map(f => f.name);
-const pairs = w => w.channel.all.filter(m => names(m).join() === "innings.png");
+const pairs = w => w.channel.all.filter(m => names(m).join() === "innings.png,bowling.png");
 
-test("each innings opens batting and switches to bowling in the same message", async () => {
+test("each innings shows batting and bowling together, with analysis a tap away", async () => {
     const { w, l } = await play("-quick 1");
     const cards = pairs(w);
     assert.equal(cards.length, 2);
     assert.match(cards[0].embeds[0].title, /need \d+ from 1 over/);
     for(const [i,inn] of l.match.innings.entries()){
         assert.equal(cards[i].embeds[0].image.url,"attachment://innings.png");
-        const [bat,bowl,analysis]=cards[i].components[0].components;
-        assert.ok(bat.disabled);
-        const page=(await w.press("1",bowl.custom_id,{message:cards[i]})).updated;
-        assert.equal(page.files[0].name,"bowling.png");
+        assert.equal(cards[i].embeds[1].image.url,"attachment://bowling.png");
+        const [full,analysis]=cards[i].components[0].components;
+        assert.ok(full.disabled);
         const bowler=inn.bowlers.find(id=>inn.stats[id].ballsBowled),st=inn.stats[bowler];
-        assert.ok(page.files[0].description.includes(st.wickets+"-"+st.runsConceded+" in "));
-        assert.equal((await w.press("1",analysis.custom_id,{message:page})).updated.files[0].name,"analysis.png");
+        assert.ok(cards[i].files[1].description.includes(st.wickets+"-"+st.runsConceded+" in "));
+        const chart=(await w.press("1",analysis.custom_id,{message:cards[i]})).updated;
+        assert.deepEqual(names(chart),["analysis.png"]);
+        // Back again, and the old Bowling button on earlier messages still works.
+        for(const id of [full.custom_id,full.custom_id.replace(/full$/,"bowl")])
+            assert.deepEqual(names((await w.press("1",id,{message:chart})).updated),["innings.png","bowling.png"]);
     }
     const at = w.channel.all.findIndex(m => names(m)[0] === "result.png");
     assert.equal(w.channel.all.indexOf(cards[1]), at - 1, "the second innings comes just before the result");

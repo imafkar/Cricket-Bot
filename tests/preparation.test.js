@@ -111,7 +111,7 @@ test("live keypad, private nominations, human invite and reconnect break",async 
     await w.press("2","ch:"+id+":bowler",{values:["auto"]});
     await require("./fake-discord").until(()=>l.match.ball?.deadline);
     const card=views.matchCard(l,false);
-    assert.deepEqual(card.components.map(r=>r.components.map(c=>c.data.label)),[["0","Captain","Score"],["1","2","3"],["4","5","6"]]);
+    assert.deepEqual(card.components.map(r=>r.components.map(c=>c.data.label||c.data.emoji.name)),[["0","🧢","Score","Scout"],["1","2","3"],["4","5","6"]]);
     const panel=(await w.press("1","mt:captain")).replies[0];
     const find=(p,k)=>p.components.flatMap(r=>r.components).find(c=>c.custom_id.startsWith("np:"+k)).custom_id;
     const invite=(await w.press("1",find(panel,"subout"),{values:["1"]})).updated;

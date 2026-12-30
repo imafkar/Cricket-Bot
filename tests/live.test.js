@@ -334,7 +334,22 @@ test("only keeper catches show (wk) in the dismissal and wicket card",async()=>{
     assert.ok(inn.stats[batterId].dismissal.includes(fielder.name+" (wk) b "));
 });
 
-test("every kind of wicket has its own attached image, and no message links to Tenor",async()=>{
+test("wicket portraits survive worker transfer and fall back to the crest",async t=>{
+    const graphics=require("../utils/graphics");
+    const avatar=require("./sample-avatar")();
+    const facts={name:"Maximilian Alexander Williamson",side:"B",code:"NTH",runs:102,balls:62,
+        catchCredit:{fielder:"Christopher James Richardson",keeper:true,bowler:"Nathaniel Benjamin Thompson"}};
+    const crest=render.wicketImage(facts);
+    const photo=await render.wicketImage(facts,avatar);
+    assert.notDeepEqual(photo,crest);
+    assert.deepEqual(await render.wicketImage(facts,Buffer.from("invalid")),crest);
+    const bot={...facts,isBot:true};
+    assert.deepEqual(await render.wicketImage(bot,avatar),render.wicketImage(bot));
+    await graphics.start(1);
+    t.after(()=>graphics.stop());
+    assert.deepEqual(await graphics.draw("wicketImage",[facts,avatar]),photo);
+});
+test("every kind of wicket has its own attached image, and no message links to Tenor",async t=>{
     const {w,l,inn}=await start();
     const kinds={Caught:{fielderId:l.teamB[1].id,bowlerId:inn.bowler,how:/Caught by/},Bowled:{fielderId:null,bowlerId:inn.bowler,how:/Bowled by/},Timed:{fielderId:null,bowlerId:null,how:/Timed out/}};
     for (const k of Object.values(kinds)) {
@@ -352,12 +367,18 @@ test("every kind of wicket has its own attached image, and no message links to T
         }
     }
     // A real wicket, from the buttons to the channel
+    const dismissed=inn.striker, avatar=require("./sample-avatar")();
+    t.mock.method(discord.getClient().users,"fetch",async id=>({displayAvatarURL:()=>"https://cdn.discordapp.com/avatars/"+id+"/test.png"}));
+    const get=t.mock.method(globalThis,"fetch",async()=>new Response(avatar));
+    const renderSpy=t.mock.method(render,"wicketImage");
     await w.pick(inn.striker,4); await w.pick(inn.bowler,4);
     await until(()=>l.match.ball?.phase==="CATCH");
     const before=normal(views.matchCard(l));
     assert.match(before.embeds[0].description,/Catch! Pick 1 to 3/);
     await w.pick(inn.striker,2); await w.pick(l.match.ball.fielderId,2);
     await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="wicket.png"));
+    assert.equal(get.mock.calls[0].arguments[0],"https://cdn.discordapp.com/avatars/"+dismissed+"/test.png");
+    assert.deepEqual(renderSpy.mock.calls[0].arguments[1],avatar);
     assert.doesNotMatch(w.channel.text(),/tenor/i);
 });
 test("a wicket still posts when the channel refuses images",async()=>{

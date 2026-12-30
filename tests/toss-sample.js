@@ -1,6 +1,7 @@
 // Generate the two compact coin reveals offline using the existing brand stencil.
 const {createCanvas,GifEncoder,GlobalFonts}=require("@napi-rs/canvas");
 const fs=require("node:fs"),brand=require("../utils/brand");
+const coinFace=require("./coin-face");
 GlobalFonts.registerFromPath("assets/fonts/barlow-condensed-latin-700-normal.woff2","Score");
 const w=640,h=132,cv=createCanvas(w,h),g=cv.getContext("2d");
 const bg=g.createLinearGradient(0,0,w,h);
@@ -22,10 +23,7 @@ for(const side of ["heads","tails"]){
         const rim=7*Math.abs(Math.sin(angle));
         for(let j=0;j<=rim;j++)ellipse(339,y+j-rim/2,size,size*scale+.5,"#b9680a");
         g.save();g.translate(339,y-rim/2);g.scale(1,Math.max(.01,scale));
-        ellipse(0,0,size,size,"#fff3a5");ellipse(0,0,size-3,size-3,"#dd870a");
-        ellipse(0,0,size-6,size-6,"#ffda52");
-        if((Math.cos(angle)>0)===(side==="heads"))brand(g,-32,-16,33,"#593400");
-        else{g.fillStyle="#653600";g.font="bold 41px Score";g.fillText("T",0,0)}
+        coinFace(g,size,(Math.cos(angle)>0)===(side==="heads"));
         g.restore();
         gif.addFrame(new Uint8Array(g.getImageData(0,0,w,h).data),w,h,{delay:i===26?1700:40});
     }

@@ -34,9 +34,17 @@ let ready = false;
 client.once(Events.ClientReady, async () => {
     console.log(`🏏 Mid Wicket online as ${client.user.tag}`);
     client.user.setActivity("-help  •  -quick to play", { type: ActivityType.Custom });
-    // Optional native inline tiles. Read the bot's own emoji, never a third-party server.
+    // Install missing application icons without delaying lobby recovery.
     if (process.env.CRICKET_TEXT_ONLY !== "1") {
-        try { require("./utils/over").useEmojis(await client.application.emojis.fetch()); }
+        try {
+            const manager = client.application.emojis;
+            const emojis = await manager.fetch();
+            require("./utils/over").useEmojis(emojis);
+            const signature = require("./utils/signature");
+            if (process.env.MW_EMOJI_UPLOAD === "0") signature.useEmojis(emojis);
+            else signature.install(manager, emojis).catch(error =>
+                console.warn("Mid Wicket icons incomplete. Using fallback controls.", error.code || error.name));
+        }
         catch { console.warn("Using built-in over tiles."); }
     }
     for (const lobby of db.loadFinished(config.FINISHED_TTL_MS)) store.remember(lobby);

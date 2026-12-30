@@ -4,6 +4,7 @@ const path = require("node:path");
 const f = require("./format");
 const { totalsFor } = require("../systems/engine");
 
+/** Stays null if the image library is missing or CRICKET_TEXT_ONLY=1. Every draw function checks it. */
 let canvas = null;
 try {
     if (process.env.CRICKET_TEXT_ONLY === "1") throw new Error("Text mode");
@@ -42,6 +43,7 @@ function fitName(name, fits) {
     return fits(surname) ? surname : short;
 }
 
+/** Starts a canvas and returns drawing helpers: text fitting, player names, boxes and dots. */
 function page(height, width = W, plain = false) {
     const cv = canvas.createCanvas(width, Math.ceil(height)), g = cv.getContext("2d");
     g.fillStyle = INK.bg;
@@ -99,7 +101,9 @@ function page(height, width = W, plain = false) {
     return p;
 }
 
+/** Looks up a player's name in a saved summary. */
 const whoIn = summary => id => summary.players[id]?.name || "Unknown";
+/** Gridline spacing for the run chart. */
 const niceStep = (max, ticks = 4) => [1, 2, 5, 10, 20, 25, 50, 100, 200].find(s => max / s <= ticks) || 500;
 
 // ------------------------------------
@@ -108,6 +112,7 @@ const niceStep = (max, ticks = 4) => [1, 2, 5, 10, 20, 25, 50, 100, 200].find(s 
 
 const timeline = require("./over");
 const ballCache = new Map();
+/** Draws one delivery as a cricket ball. Cached, because the same few marks repeat. */
 function badge(mark, size = 128) {
     const key = mark + "/" + size;
     if (ballCache.has(key)) return ballCache.get(key);
@@ -156,6 +161,7 @@ function badge(mark, size = 128) {
     ballCache.set(key,cv);
     return cv;
 }
+/** PNG of a ball badge for use as an inline emoji. */
 function emojiImage(mark) {
     return canvas && badge(mark).toBuffer("image/png");
 }
@@ -167,6 +173,7 @@ const boards = new WeakMap();
 
 const { teamCode } = require("../systems/players");
 
+/** Team shield with its code. */
 function crest(p, x, code, color) {
     const {g} = p;
     g.save();
@@ -189,6 +196,7 @@ function crest(p, x, code, color) {
 const blue = { gradient: ["#002b76","#0066bd","#003d91"], ink: "#ffffff", score: "#a8e4ff" };
 const crimson = { gradient: ["#7a0c2e","#d81e4f","#a01240"], ink: "#ffffff", score: "#ffd3de" };
 
+/** Both squads side by side with overs and toss along the bottom. */
 function lobbyImage({mode, teams, overs, toss, status}) {
     if (!canvas) return null;
     const count=Math.max(1,...teams.map(t=>t.players.length));
@@ -268,6 +276,7 @@ function ribbon(team) {
     return ribbons.get(team);
 }
 
+/** Live scoreboard: one wide strip, or two stacked for phones. */
 function liveImage(b, inn) {
     if (!canvas) return null;
     const key = JSON.stringify(b), hit = boards.get(inn);
@@ -344,6 +353,7 @@ function liveImage(b, inn) {
 // WICKET
 // ------------------------------------
 
+/** "c Fielder  b Bowler" sharing one line. */
 function drawCatch(p, {fielder, bowler, keeper, fielderBot, bowlerBot}, x, y, detail) {
     const marker = keeper ? " (wk)" : "";
     const markerSize = Math.min(32,detail.size);
@@ -356,14 +366,51 @@ function drawCatch(p, {fielder, bowler, keeper, fielderBot, bowlerBot}, x, y, de
     p.player(bowler,x+offset,y,{...detail,max:detail.max-offset,isBot:bowlerBot},"b ");
 }
 
-function wicketImage(w) {
+/** Dismissal (or retirement) banner. */
+function wicketImage(w, avatar = null) {
     if (!canvas) return null;
+    if (avatar && !w.isBot) {
+        return canvas.loadImage(avatar).then(
+            portrait => wicketBanner(w,portrait),
+            () => wicketBanner(w,null)
+        );
+    }
+    return wicketBanner(w,null);
+}
+
+function wicketBanner(w,portrait) {
     const p = page(140,800,true), {g} = p;
     const team = w.side === "B" ? blue : crimson;
     const accent = team === blue ? crimson : blue;
     p.box(0,0,800,140,arena.gradient(g,0,0,0,140,...team.gradient),0);
     for (const x of [0,792]) p.box(x,0,8,140,accent.score,0);
-    crest(p,75,teamCode(w.code || w.team),team.gradient[0]);
+    const code = teamCode(w.code || w.team);
+    if (portrait) {
+        g.save();
+        g.translate(75,70);
+        for (let i=0;i<48;i++) {
+            g.rotate(Math.PI/24);
+            p.box(0,56,2,i%2?6:12,"#ffffff50",0);
+        }
+        g.beginPath();
+        g.arc(0,0,56,0,Math.PI*2);
+        g.fillStyle="#071f49";
+        g.fill();
+        g.clip();
+        const size = Math.min(portrait.width,portrait.height);
+        g.drawImage(portrait,(portrait.width-size)/2,(portrait.height-size)/2,size,size,-56,-56,112,112);
+        g.lineWidth=6;
+        g.strokeStyle="#ffda72";
+        g.stroke();
+        g.restore();
+        // Keep the mini crest above Discord's lower-left ALT label.
+        g.save();
+        g.translate(117,96);
+        g.scale(.38,.38);
+        g.translate(0,-70);
+        crest(p,0,code,"#092252");
+        g.restore();
+    } else crest(p,75,code,team.gradient[0]);
 
     // Weight the last name more heavily when the whole name fits.
     const name = w.name.trim().toUpperCase();
@@ -402,9 +449,11 @@ const theme = side => side === "A" ? crimson : blue;
 const highlight = side => INK[side];
 const codeFor = (s, side) => s.codes?.[side] || teamCode(s.teams[side]);
 const right = {align:"right"}, middle = {align:"center"};
+/** Large score-font text that shrinks to fit. */
 function headline(p, value, x, y, size, max, extra = {}) {
     p.text(value,x,y,{font:"MW Score",size,min:Math.round(size*.68),max,...extra});
 }
+/** Title strip shared by the scorecards. */
 function masthead(p,s,title) {
     const {g}=p;
     p.box(0,0,W,64,arena.gradient(g,0,0,W,0,"#132f77","#080d26","#133465"),0);
@@ -414,6 +463,7 @@ function masthead(p,s,title) {
     const mode = s.superOver ? "SUPER OVER" : f.plural(s.overs,"over").toUpperCase();
     p.label(mode,W-20,44,{...right,size:30,max:176,min:23});
 }
+/** Team name, score and overs in team colours. */
 function teamBar(p,s,side,y,score,overs) {
     const {g}=p, t=theme(side);
     p.box(0,y,W,98,arena.gradient(g,0,0,W,0,t.gradient[1],t.gradient[0],"#0a1028","#05091a"),0);
@@ -425,12 +475,14 @@ function teamBar(p,s,side,y,score,overs) {
     headline(p,score,W-17,y+71,70,172,{...right,color:highlight(side)});
     p.box(0,y+96,W,2,highlight(side),0);
 }
+/** Row background; `active` highlights a batter still in. */
 function tableLine(p,side,y,h,active=false) {
     const t=theme(side);
     const colors = active ? t.gradient : [t.gradient[0]+"55","#0b112b","#090f27",t.gradient[0]+"38"];
     p.box(0,y,W,h,arena.gradient(p.g,0,0,W,0,...colors),0);
     p.rule(0,y+h-1,W);
 }
+/** Batters by runs and bowlers by wickets then economy. */
 function leaders(inn) {
     const st=inn.stats;
     const bats=[...inn.batted].sort((a,b)=>st[b].runs-st[a].runs || st[a].balls-st[b].balls);
@@ -439,6 +491,7 @@ function leaders(inn) {
     return {bats, bowls};
 }
 
+/** Match summary. `chart: true` adds the runs-by-over graph (the Analysis page). */
 function resultImage(summary, { chart = false } = {}) {
     if (!canvas) return null;
     const sections=summary.innings.slice(0,2).map(inn=>{
@@ -540,6 +593,7 @@ function overBars(inn, bowlerId) {
     });
     return bars;
 }
+/** Horizontal bars of runs per over, with dots for wickets. */
 function chartBars(p,bars,side,x,y,w,h) {
     const accent=highlight(side);
     const max=Math.max(6,...bars.map(bar=>bar.runs));
@@ -560,6 +614,7 @@ function chartBars(p,bars,side,x,y,w,h) {
         }
     });
 }
+/** Overs, run rate and total. */
 function inningsFooter(p,inn,y,code) {
     p.box(0,y,W,83,"#050a1d",0);
     p.box(0,y,W,3,highlight(inn.batting),0);
@@ -568,6 +623,7 @@ function inningsFooter(p,inn,y,code) {
     p.label(code || "TOTAL",554,y+53,{size:33,max:105});
     headline(p,inn.score+"-"+inn.wickets,W-19,y+63,66,192,{...right,color:highlight(inn.batting)});
 }
+/** Batting card for one innings. */
 function inningsImage(summary,index) {
     if (!canvas) return null;
     const inn=summary.innings[index], side=inn.batting, who=whoIn(summary);
@@ -604,6 +660,7 @@ function inningsImage(summary,index) {
     return p.done();
 }
 
+/** Bowling figures, leading bowler and fall of wickets. */
 function bowlingImage(summary,index) {
     if (!canvas) return null;
     const inn=summary.innings[index], side=inn.bowling, who=whoIn(summary);
@@ -657,6 +714,7 @@ function bowlingImage(summary,index) {
 // EVERY PLAYER'S FIGURES
 // ------------------------------------
 
+/** Every player's runs, figures and catches. */
 function statsImage(summary) {
     if (!canvas) return null;
     const teams = ["A", "B"].map(side => ({
@@ -700,6 +758,7 @@ function statsImage(summary) {
 // PLAYER OF THE MATCH
 // ------------------------------------
 
+/** Vector trophy, so no image file is needed. */
 function trophy(p,x,y) {
     const {g}=p;
     g.save();
@@ -736,6 +795,7 @@ function trophy(p,x,y) {
     g.restore();
 }
 
+/** Player of the Match card. The avatar is optional. */
 async function potmImage(summary, avatar = null) {
     if (!canvas || !summary.potm) return null;
     const {id,stats:st}=summary.potm, player=summary.players[id], side=player.side;
@@ -805,6 +865,7 @@ async function potmImage(summary, avatar = null) {
     return p.done();
 }
 
+/** portrait.js needs canvas, so it is only loaded when images work. */
 const {profileImage,leaderboardImage}=canvas?require("./portrait"):{
     profileImage:()=>null,leaderboardImage:()=>null
 };

@@ -30,8 +30,9 @@ Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favour
 | `-fill [size]`, `-ab 3` | Fill both teams or add individual bots. New players can replace fillers |
 | `-c bots` | Host two full teams of 11 named bots as a spectator. Choose overs, toss and start as usual. Bots show 🤖 in the lobby and a diamond on scoreboards. Rematches keep their names. |
 | `-diff expert` | Change difficulty before play |
-| `-shuffle`, `-swap 3 5`, `-kick 3` | Shuffle, swap or remove by lobby number |
-| `-a 3 wk` | Assign a role. The bot exchanges roles if required by team quotas |
+| `-shuffle`, `-swap 3 5` | Host only. Shuffle the teams or swap two players by lobby number |
+| `-kick 3` | Remove a player. The host can remove anyone, captains only their own team. The host cannot be kicked |
+| `-a 3 wk` | Captains only, for their own team. Assign a role. The bot exchanges roles if required by team quotas |
 | `-abb 1 HXI` | Set a scoreboard abbreviation of 1–3 letters or digits for side 1 or 2. Captains can use `-abb HXI`. Use `auto` in place of the abbreviation to restore initials. Manual abbreviations take priority. If initials clash, the bot tries another letter from the last word first. River Riders and Royal Rangers become RR and RRA. If no extra letter fits, it shortens the abbreviation or adds a digit. |
 | `-ctn 1 Harbour XI` | Name side 1 or 2. Captains can use `-ctn Harbour XI`. The bot uses the initials of the first three words (HX here), or up to three letters for a single word. A custom code takes priority even after a rename. |
 | `-ch @player`, `-cc @player` | Transfer host duties or choose a captain |
@@ -43,14 +44,30 @@ Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favour
 - **Join**, **Switch** and **Leave** manage seats. A diamond marks a bot. Humans can take a filler seat.
 - **Settings** opens a private host or admin panel for overs, team size, bot difficulty, team names and abbreviations. Flexible size allows equal squads of 4–11. A fixed size limits new seats and requires that many players on each side. **Fill bots** fills to the selected size or balances flexible teams to at least four.
 - **Toss** works once overs are selected and both sides have the same nonzero player count. Either captain, the host or an admin can initiate it. A captain calls the coin and the winner chooses the innings. A completed toss stays with the winning side through roster changes. Continue joining or preparing teams after the toss.
-- **Captain** opens your own squad. **Roles** lets you select the full group for each role. The bot swaps players while keeping the required counts. Tap **Save roles**. In **Batting**, select a player and a position, repeat as needed, then **Save order**. The first two open. Remaining players keep their relative order when someone leaves. Newcomers join the end of a saved order.
+- Tap the **MW cap** to manage your own squad. Player menus use a bat for BAT, gloves for WK, bat and ball for ALR and a ball for BOWL. **Roles** lets you select the full group for each role. The bot swaps players while keeping the required counts. Tap **Save roles**. In **Batting**, select a player and a position, repeat as needed, then **Save order**. The first two open. Remaining players keep their relative order when someone leaves. Newcomers join the end of a saved order.
 - **Bowling** saves an opening bowler and preferences for the first 30%, middle 45% and final 25% of overs. In a T20 these are overs 1–6, 7–15 and 16–20. The opening choice takes priority on the first ball. Preferences replace a fixed rotation. Captains can override them live. If the preferred player is unavailable or out of quota the bot picks another eligible player.
 - **Auto lineup** restores automatic roles and batting order. **Reset** also clears bowling plans. **Ready** is an optional signal. A new captain inherits the side’s plans. Reopen private menus after squad changes.
 - **Start match** opens a private review. The **-start** command posts a review in chat. Only the host can confirm or cancel. Teams, roles, overs, size and toss are checked again. Changing the roster invalidates the review. Duels use one player per side. Quick games still start automatically.
 
 ### Mobile match controls
 
-The first row holds **0** (defence), **Captain** and **Score**. The next two rows hold **1–3** and **4–6**. **Captain** opens private nominations, substitution invites and a 60-second reconnect break. A star marks the default bowler. **Score** opens a private scorecard. Completed overs and wickets remain in chat. The innings card switches between **Batting**, **Bowling** and **Analysis** for everyone. The full scorecard groups batting and bowling by team, with Team A first, Team B second and analysis, player stats and any Super Over last. Use **-history** for older scorecards.
+The gold toss coin shows **MW** for Heads and **T** for Tails. A bat with a red ball marks batting. The white seamed ball marks bowling. During play the MW cap opens captain controls and the stumps open **Score**. The numbered balls use cyan for **4** and gold for **6**. Plain digits work exactly the same when custom emojis are unavailable.
+
+The first row holds **0** (defence), the **cap**, **Score** and **Scout**. The next two rows hold **1–3** and **4–6**. The **cap** opens private nominations, substitution invites and a 60-second reconnect break. A star marks the default bowler. **Score** opens a private scorecard. Completed overs and wickets remain in chat. The end-of-innings message shows the batting and bowling cards together. **Analysis** switches it to the run chart for everyone, and **Scorecard** switches back. The full scorecard groups batting and bowling by team, with Team A first, Team B second and analysis, player stats and any Super Over last. Use **-history** for older scorecards.
+
+### Wicket cards
+
+The banner shows the dismissed batter’s Discord avatar with a small team badge, their name, runs, balls faced, strike rate and dismissal. Catches credit the fielder and bowler. The team crest replaces the photo for bots or if the photo cannot load within 800 ms. A text summary is available when attachments are blocked.
+
+### Scout
+
+**Public report** · Use `-scout` for yourself or `-scout @player` with a Discord mention. The channel sees the player’s last six completed picks this innings, oldest first. Batters show runs, balls faced and strike rate. Bowlers show wickets, runs conceded, overs and economy. The batting side shows shots with **OUT** next to a dismissal. The bowling side shows deliveries with **W** next to each wicket. The breakdown counts wickets by number for this innings, even outside the last six. The command resets each innings and stops when the match ends.
+
+Tap **Scout** during a normal delivery or the countdown. The striker sees the current bowler’s last six completed bowling picks. The bowler sees the striker’s last six completed shots. Only the two active players playing manually can open their own private reports. Tap again to refresh. The timer keeps running.
+
+Read each row from left to right, oldest first. Each numbered emoji is followed by the outcome. In the bowler report **2 → 4** means the bowler chose 2 and conceded 4. **6 → 3↓** means a dropped six scored three. **4 → W** means a wicket on 4. The report lists each wicket in that window with the dismissed batter, score and dismissal. Most-used picks include ties. Plain digits work when emojis are unavailable.
+
+The window follows each opponent across overs. It starts fresh for substitutes and each new innings. Unfinished balls, AFK replays and secret catch picks never appear. During catches the designated fielder uses **History** instead. See **-help scout** in Discord.
 
 ## Captain controls and live play
 
@@ -81,6 +98,7 @@ A host enters automatically with **-cup create 4** or **-cup create 8**. Players
 
 | Command | Use |
 |---|---|
+| `-scout`, `-scout @player` | Public [Scout report](#scout) with live picks and wicket numbers for this innings only. |
 | `-stats`, `-profile @player` | Career, recent results, streak and badges. Switch between All matches, Ranked and Practice using the buttons, or open a filter directly with `-stats ranked` or `-stats practice`. |
 | `-profile ranked`, `-profile practice` | Filter by the player's eligibility. A mention also works |
 | `-lb [metric]` | Server top ten. Starts on MVP. Choose a section, then a leaderboard. |

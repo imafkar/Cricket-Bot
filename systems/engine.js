@@ -4,10 +4,13 @@ const {pressure}=require("./pressure-trial");
 const config = require("../config");
 const { participants,participantSide,teamSizeError, findPlayer, teamOf, teamName, other, catcherName } = require("./players");
 
+/** Default batting order by role. Bowlers are listed from the other end, so specialists open. */
 const BATTING_PRIORITY = { bat: 1, wk: 2, alr: 3, bowl: 4 };
+/** The innings being played is always the last one. */
 const cur = match => match.innings[match.innings.length - 1];
 const canBowl = p => p.role !== "wk";
 
+/** One player's figures for one innings. `streak` counts consecutive wickets and unlocks the bowler's 0. */
 function blankStats() {
     return {
         runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: null,
@@ -20,6 +23,10 @@ function blankStats() {
 // SETUP
 // ------------------------------------
 
+/**
+ * Builds a fresh innings: batting order, eligible bowlers, bowling quotas and the captain's saved plans.
+ * Returns { innings }, or { error } when a side can't field a legal lineup.
+ */
 function createInnings(lobby, number, batting, overs=lobby.overs) {
     const bowling = other(batting);
     let order = teamOf(lobby, batting)
@@ -72,6 +79,7 @@ function createInnings(lobby, number, batting, overs=lobby.overs) {
     };
 }
 
+/** Creates the match state for a lobby. A chase starts directly in the "second" innings with a set target. */
 function createMatch(lobby, batting, { overs = lobby.overs, maxWickets = null, superOver = false } = {}) {
     const error = teamSizeError(lobby);
     if (error) return { error };
@@ -93,17 +101,20 @@ function createMatch(lobby, batting, { overs = lobby.overs, maxWickets = null, s
 // WHO IS NEXT
 // ------------------------------------
 
+/** Batters still to come in. Anyone retired for being AFK goes in only when nobody else is left. */
 function availableBatters(inn) {
     const list=inn.order.filter(id => !inn.dismissed.includes(id) && id !== inn.striker && id !== inn.nonStriker);
     const ready=list.filter(id=>!inn.deferred?.[id]);
     return ready.length?ready:list;
 }
 
+/** Whether the captains had already named the next batter or bowler, so we needn't ask again. */
 const hasNominee = inn => ({
     batter: availableBatters(inn).includes(inn.nextBatter),
     bowler: availableBowlers(inn).includes(inn.nextBowler)
 });
 
+/** Uses the captain's nomination if it is still valid, otherwise the next in the order. */
 function takeNextBatter(inn) {
     const options = availableBatters(inn);
     const chosen = options.includes(inn.nextBatter) ? inn.nextBatter : options[0] || null;
@@ -116,6 +127,7 @@ function availableBowlers(inn) {
     return rules.eligible(inn,inn.solo?[]:[inn.bowler,...inn.over.bowlers]);
 }
 
+/** Picks who bowls next: nomination, then fixed rotation, then phase preference, then automatic. */
 function takeNextBowler(inn) {
     let options = bowlerOptions(inn);
     if (options.includes(inn.nextBowler)) {
@@ -157,6 +169,7 @@ function takeNextBowler(inn) {
 // so a match can never get stuck waiting for one.
 // ------------------------------------
 
+/** Only allowed before the first ball, and needs exactly two different players. */
 function chooseOpeners(inn, ids) {
     const pair = [...new Set(ids.filter(id => inn.order.includes(id)))];
     if (inn.balls || pair.length !== 2 || ids.length !== 2) return false;
@@ -166,6 +179,7 @@ function chooseOpeners(inn, ids) {
     return true;
 }
 
+/** Swaps the automatically chosen incoming batter for the captain's choice. */
 function chooseIncoming(inn, currentId, id) {
     if (id === currentId) return true;
     if (!availableBatters(inn).includes(id) || ![inn.striker, inn.nonStriker].includes(currentId)) return false;
@@ -177,15 +191,18 @@ function chooseIncoming(inn, currentId, id) {
     return true;
 }
 
+/** Excludes everyone who bowled part of the previous over (nobody bowls back to back). */
 function bowlerOptions(inn){
     return rules.eligible(inn,inn.solo?[]:inn.previousGroup||[inn.previousBowler]);
 }
+/** A bowler can only be changed between overs, or when replacing an AFK bowler. */
 function chooseBowler(inn, id) {
     if ((inn.over.marks.length && !inn.replacing) || !bowlerOptions(inn).includes(id)) return false;
     inn.bowler = id;
     return true;
 }
 
+/** Chooses who takes a catch. The keeper gets KEEPER_CATCH_CHANCE; anyone AFK is skipped. */
 function pickFielder(lobby, inn, random = Math.random) {
     const team = teamOf(lobby, inn.bowling).filter(p => !inn.unavailable?.[p.id] && !inn.fieldAway?.[p.id]);
     const keeper = team.find(p => p.role === "wk");
@@ -200,6 +217,7 @@ function pickFielder(lobby, inn, random = Math.random) {
 
 const {rangeFor,protection}=rules;
 const getsCatchChance=(batter,inn,shot)=>protection(batter,inn,shot)>1;
+/** What a pair of picks means: RUNS, CATCH or BOWLED. Duels and a batting 0 never give a catch. */
 function outcomeOf(batter,bat,bowl,inn){
     if(bat!==bowl)return "RUNS";
     return !inn?.solo && bat && getsCatchChance(batter,inn,bat)?"CATCH":"BOWLED";
@@ -211,6 +229,7 @@ function outcomeOf(batter,bat,bowl,inn){
 
 const wicketLimit = (match, inn) => match.maxWickets ?? inn.order.length - 1;
 
+/** True once the target is passed, wickets or balls run out, or no batter is left. */
 function inningsOver(match, inn) {
     return (match.target !== null && inn.number === 2 && inn.score >= match.target) ||
         inn.wickets >= wicketLimit(match, inn) ||
@@ -218,6 +237,7 @@ function inningsOver(match, inn) {
         !inn.striker;
 }
 
+/** Records a wicket in the stats and fall-of-wickets list, and starts a new partnership. */
 function dismiss(lobby, inn, batterId, how, text, extra = {}) {
     const st = inn.stats[batterId];
     st.out = true;
@@ -234,6 +254,7 @@ function dismiss(lobby, inn, batterId, how, text, extra = {}) {
     return wicket;
 }
 
+/** Puts the next batter at whichever end the outgoing one stood. */
 function bringIn(match, inn, outgoingId) {
     if (inningsOver(match, inn)) return null;
     const incoming = takeNextBatter(inn);
@@ -349,6 +370,14 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
         if (!inn.solo && runs % 2 === 1) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
     }
 
+    // Keep only resolved deliveries in the live checkpoint, outside saved scorecards.
+    const recent = match.scout ??= {};
+    for (const [id, pick] of [[batterId, bat], [bowlerId, bowl]]) {
+        const list = recent[id] ??= [];
+        list.push({pick, runs, drop:catchResult?.caught === false,
+            ...(out ? {wicket:{batterId, how:event.wicket.how, runs:bs.runs}} : {})});
+        if (list.length > 6) list.shift();
+    }
     inn.worm.push({ s: inn.score, w: out ? 1 : 0, bowlerId });
     event.inningsEnd = inningsOver(match, inn);
 
@@ -431,6 +460,7 @@ function advance(lobby, match) {
             return "RESULT";
         }
         match.target = inn.score + 1;
+        delete match.scout;
         match.innings.push(next.innings);
         return "CHASE";
     }
@@ -477,8 +507,10 @@ function totalsFor(innings, id) {
     return total;
 }
 
+/** Player of the Match weighting. Never shown to players. */
 const pointsFor = st => st.runs + st.wickets * 20 + st.catches * 10;
 
+/** Highest points wins; see the tie-breaks inside. */
 function playerOfMatch(lobby, match) {
     let best = null;
     for (const p of participants(lobby)) {

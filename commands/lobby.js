@@ -169,7 +169,8 @@ const handlers = {
             if (!targets.includes(target)) targets.push(target);
         }
         for (const t of targets) {
-            if (!canManage(lobby, user) && captainOf(lobby, sideOf(lobby, t.id)) !== user.id) return notice(message, "Only the host or that player's captain can change their role.");
+            // Hosting gives no say over roles. A host who captains a side can still set that side's.
+            if (captainOf(lobby, sideOf(lobby, t.id)) !== user.id) return notice(message, "Only that player's team captain can change their role.");
         }
         // Either every change works, or none of them happen.
         const before = allPlayers(lobby).map(p => [p, p.role, p.manualRole]);
@@ -211,11 +212,14 @@ const handlers = {
         return done(message);
     },
 
+    // The host can remove anyone. Captains can only remove players from their own team.
     async kick({ message, user, lobby, args }) {
-        if (!canManage(lobby, user)) return notice(message, NEED_HOST);
+        const manager = canManage(lobby, user), own = sideOf(lobby, user.id);
+        if (!manager && !(own && captainOf(lobby, own) === user.id)) return notice(message, "Only the host, an admin or a team captain can kick players.");
         if (lobby.started) return notice(message, "The match has started. Use `-auto @player` to let a bot play for them.");
         const target = findTarget(lobby, args.join(" "), { numbers: true });
         if (!target) return notice(message, args.length ? NOT_FOUND : "Use `-kick @player` or `-kick 3`.");
+        if (!manager && sideOf(lobby, target.id) !== own) return notice(message, "Captains can only kick players from their own team.");
         if (target.id === lobby.hostId) return notice(message, "The host can't be kicked. Use `-ch @player` to change host first.");
         store.removePlayer(lobby, target.id);
         await setup.refresh(lobby);

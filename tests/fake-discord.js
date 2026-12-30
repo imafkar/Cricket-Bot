@@ -35,7 +35,7 @@ function check(p, { editing = false } = {}) {
         for (const c of r.components) {
             ids.push(c.custom_id);
             assert(c.custom_id.length <= 100);
-            if (c.type === 2) assert(c.label.length >= 1 && c.label.length <= 80, "button label");
+            if (c.type === 2) assert(c.label ? c.label.length <= 80 : c.emoji?.id || c.emoji?.name, "button label or emoji");
             if (c.options) {
                 assert(r.components.length === 1 && c.options.length >= 1 && c.options.length <= 25, "menu options");
                 assert.equal(new Set(c.options.map(o => o.value)).size, c.options.length, "duplicate options");

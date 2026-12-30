@@ -1,194 +1,406 @@
 const { StringSelectMenuBuilder } = require("discord.js");
+const signature = require("../utils/signature");
 const views = require("../utils/views");
 const { send } = require("./reply");
 
 const PAGES = {
     start: {
-        label: "Getting started", emoji: "🏏",
-        text: `**Fastest way to play**
-\`-quick\`  you and some bots, 2 overs
-\`-quick 5 6\`  5 overs, 6 players a side
+        label: "Getting started", emoji: "🏏", hint: "How to play in one minute",
+        text: `Mid Wicket is hand cricket for Discord. Every channel hosts its own game.
 
-**With friends**
-\`-c\`  open a lobby. Choose Settings for overs, then Toss. The host reviews and confirms Start match.
-\`-c bots\`  host an 11 vs 11 bot match as a spectator
+**Play right now**
+\`-quick\`  you and bots, 2 overs, 4 a side
+\`-quick 5 6\`  5 overs, 6 a side
+
+**Play with friends**
+1. \`-c\` opens a lobby. Friends press **Join**
+2. **Settings** sets the overs. \`-fill\` adds bots if you're short
+3. **Toss**, then **Start match** and confirm
 
 **How a ball works**
-The batter and the bowler each secretly pick a number on the match card.
-• **Different:** the batter scores the number they picked
-• **Matching picks** give a catch or a direct wicket based on role, score and repeats.
-Tap a number once. Invalid picks show your limits privately. You have 30 seconds. See Protection, Catches and AFK in this menu.`
+The batter and bowler each secretly tap a number on the match card. You have 30 seconds.
+• **Different numbers:** the batter scores their own number
+• **Same number:** a catch chance or a direct wicket, depending on role, score and repeats
+• **0** is a defensive shot. It uses the ball and scores nothing
+
+**Winning**
+Each side bats once. Score more than the other side. The chase ends as soon as the target is passed.
+
+Pick a topic from the menu below, or type **-help commands** for every command.`
+    },
+    scoring: {
+        label: "Balls, overs and results", emoji: "📋", hint: "Runs, strike, ties and time limits",
+        text: `**Runs** · An unmatched pick scores that many runs. Odd runs change ends. Six balls make an over, then ends change again.
+
+**Innings ends** when the overs run out, the last wicket falls, or the chasing side reaches the target.
+
+**Choosing numbers** · The keypad is shared and visible to everyone, but picks stay secret. An invalid tap shows your legal range privately. If the host turns on \`-dm\`, you can also reply in DMs. Include the turn code if you're in more than one match.
+
+**Between balls** · A 3 second countdown shows the last result before the next pick.
+
+**Missed a ball?** It is replayed. No ball is used and no runs score. Repeated misses have consequences, see **AFK and recovery**.
+
+**Ties** · Teams get the option of a **Super Over**, up to two wickets a side (one in a duel). Super Over runs don't count in career stats. A tied cup game is replayed.
+
+**Ranked or practice?** A match is ranked when both sides have at least one human who never used autopilot. Anything else is practice.`
     },
     protection: {
-        label:"Protection and anti-spam",emoji:"🛡️",
-        text:`**Use your score BEFORE the ball.** A match gives 3 choices, 2 choices or a direct wicket.
-**BAT** 0–34 / 35–49 / 50+
-**WK** 0–29 / 30–44 / 45+
-**ALR** 0–14 / 15–29 / 30+
-**BOWL** 2 choices below 10, then direct out.
+        label: "Protection and anti-spam", emoji: "🛡️", hint: "When a matched number gets you out",
+        text: `**What a match gives, by your score BEFORE the ball**
+Role · 3 choices / 2 choices / direct out
+**BAT** · 0–34 / 35–49 / 50+
+**WK** · 0–29 / 30–44 / 45+
+**ALR** · 0–14 / 15–29 / 30+
+**BOWL** · 0–9 gives 2 choices, 10+ direct out
 
-**Repeating a positive number**
-1st and 2nd · normal protection
-3rd and 4th · lose one level (3 → 2, 2 → out)
+"Choices" means you get a catch chance. "Direct out" means bowled, no catch.
+
+**Repeating the same positive number**
+1st and 2nd time · normal protection
+3rd and 4th · one level lower (3 → 2, 2 → out)
 5th onward · direct out if matched
 
-Start on 30 as BAT. Two sixes take you to 42. A third 6 matched by the bowler is out. Change to 4 and you have two choices again.
+Only **your own** picks count. Picking a different number, including 0, resets the streak. Drops, over changes and changing ends do not.
 
-Only your own picks count. Changing numbers, including playing 0, resets the streak. Drops, over changes and changing ends do not. A duel always ends the wicket on a match.`
+**Example** · BAT on 30 hits two 6s to reach 42. A third 6 matched by the bowler is out. Switching to 4 gives two choices again.
+
+In a **duel**, any matched number is out.`
     },
     shots: {
-        label:"Shots and hat-tricks",emoji:"🔥",
-        text:`**Defend with zero** for no runs. It counts as a ball. Limits per innings / per over
-BAT & WK · 6 / 2
+        label: "Shot limits and hat-tricks", emoji: "🔥", hint: "Zeros, power shots and the bowler's 0",
+        text: `**Defence (the grey 0 button)** scores nothing and counts as a ball.
+Zeros per innings / per over:
+BAT and WK · 6 / 2
 ALR · 2 / 1
 BOWL · 1 / 1
 
-**BOWL batting** · two sixes and three total selections of 4, 5 or 6 per over. 6 6 5 is legal. After that only 1–3 or an available zero remain. Drops count towards these limits.
+**Specialist bowlers (BOWL) batting**, per over:
+• At most two 6s
+• At most three shots of 4, 5 or 6 in total
+6 6 5 is legal. After that, only 1–3 or a remaining 0.
+Drops count towards these limits.
 
-**Bowling** · 1–6. Two consecutive credited wickets unlock 0 on that bowler’s next delivery, even across overs. A double zero is always out. A wicketless ball resets the streak.
+**Bowling** · Normally 1–6. Take wickets on two balls in a row and you unlock **0** for your next ball, even in a later over. A matched 0 is always out. A ball without a wicket resets the streak.
 
-Defence has its own grey 0 button. An invalid pick shows your legal range privately.`
+If you tap something you can't use, the bot shows your legal range privately.`
     },
     catches: {
-        label:"Catches and drops",emoji:"🧤",
-        text:`The keeper gets half the chances when available. Other chances go to eligible fielders, including the bowler.
+        label: "Catches and drops", emoji: "🧤", hint: "Who fields and how a catch works",
+        text: `**Who takes it** · The keeper gets half the chances when available. The rest go to another available fielder, including the bowler.
 
-Batter and fielder secretly pick from the displayed choices. Match to complete the catch. Fielders can tap **History** for the batter’s last five catch choices this innings.
+**The catch** · Batter and fielder secretly pick from the choices shown (1–2 or 1–3).
+• Same number → caught
+• Different → dropped
 
-A drop scores half the shot rounded up. 1 or 2 gives one run, 3 or 4 gives two, 5 or 6 gives three. Odd runs change ends.
+The fielder can tap **History** to see the batter's last five catch picks this innings.
 
-An absent batter is out. A missing fielder drops the catch and must use **-ready**. If both miss they get one retry.`
-    },
-    team: {
-        label:"Subs and captaincy",emoji:"🔄",
-        text:`**-vc @player** · name a deputy. A missed captain prompt hands control to the deputy.
-**-acting @player** · if leadership is unavailable, a majority of active human teammates can elect an acting captain within 60 seconds.
-**-sub @outgoing @incoming** · captain invites a human server member. Accept within 60 seconds. Two permanent changes per side across the match. No bots, returns or opponents. A pending delivery settles first. The incoming player inherits the slot’s role, protection, allowances and dismissal status. Personal stats stay separate.
+**A drop** scores half the shot, rounded up: 1–2 gives one run, 3–4 gives two, 5–6 gives three. Odd runs change ends.
 
-**T20 quotas** · BAT 1, WK 0, ALR 2, BOWL 4. No consecutive overs in team games. Smaller teams may need larger front-line quotas. See the captain menu for balls remaining.`
-    },
-    afk: {
-        label:"AFK and recovery",emoji:"⏳",
-        text:`**-break** · captain calls one 60-second reconnect pause per side.
-**-ready** · rejoin bowling and fielding duty.
-
-A missed delivery is replayed. Three consecutive batting misses move you to last. Another three after returning mean retired out. Three bowling misses trigger replacement. Completed balls count towards the original bowler’s quota.
-
-When no bowler is available the bot checks for returns. Six misses keep BAT at one over. Twelve unlock two total if front-line bowlers are still absent. Each unanswered availability check counts once. Respond or substitute before the final forfeit deadline.
-
-**Ranked AFK** · one incident per match. In a rolling day the first is a warning, then 10 minutes, 30 minutes, 2 hours and 6 hours for five or more.`
-    },
-    modes: {
-        label: "Modes and cups", emoji: "🏆",
-        text: [
-            "**Play now**",
-            "-quick 2 4 expert  ·  two overs, four per side",
-            "-sprint hard  ·  six balls and two wickets each against bots",
-            "-chase 24 2  ·  score 24 in two overs",
-            "-duel 1  ·  open a one-wicket duel. Your opponent uses -j. Toss and start from the lobby.",
-            "",
-            "**Knockout cup**",
-            "-cup create 4  ·  the host enters first. Choose 4 or 8 players.",
-            "-cup join / -cup leave  ·  enter or withdraw before the draw",
-            "-cup start  ·  draw the bracket and start the first duel",
-            "-cup  ·  see the bracket",
-            "-cup next  ·  launch the next pairing or replay a tie",
-            "-cup cancel  ·  close between fixtures"
-        ].join("\n")
+**If someone misses**
+• Batter misses → out
+• Fielder misses → dropped, and they're skipped until they use \`-ready\`
+• Both miss → one retry. Miss again and the batter is out
+• No fielder available → counts as a drop`
     },
     host: {
-        label: "Host and lobby", emoji: "🔑",
-        text: `**Settings** · Host or admin sets overs, team size, difficulty, team names and abbreviations. Fill bots tops up both sides.
-**Toss** · Choose overs and have equal, nonempty teams. Keep filling after the decision.
-**Captain** · Select role groups and save. In Batting, choose a player and destination, then save. Bowling preferences save immediately. Ready is optional.
-**Start match** · Host only. Review and confirm when both squads have 4–11 each and meet the selected size. Changes require a fresh review.
+        label: "Lobby and hosting", emoji: "🔑", hint: "Set up a classic match",
+        text: `**Lobby buttons** · Join, Switch and Leave manage seats. **Settings** (host or admin) sets overs, team size, bot difficulty, names and abbreviations. **Fill bots** tops up both sides. ◆ marks a bot, and a human can take a bot's seat.
 
-\`-j\` \`-l\`  join, leave
-\`-switch\`  move to the other side
-\`-so 5\`  set overs (1 to 20)
-\`-fill\` \`-fill 6\`  even up the teams with bots
+**To start** you need overs set, the toss done, and equal teams of 4–11. Only the host can confirm. Changing the roster means reviewing again.
+
+\`-c\` open a lobby · \`-c bots\` host an 11v11 bot match and watch
+\`-j\` \`-l\` \`-switch\`  join, leave, change side
+\`-so 5\` overs, 1 to 20
+\`-fill\` or \`-fill 6\`  even the teams with bots
 \`-ab 3\`  add three bots
-\`-diff hard\`  choose easy, normal, hard or expert
-\`-shuffle\`  random teams
-\`-swap 3 5\`  swap two players
-\`-kick 3\`  remove a player
-\`-a @player bowl\`  set a role: bat, wk, alr, bowl
-\`-cc @player\`  choose a captain. Both captains can start the toss
-\`-ctn 1 Harbour XI\`  name a team (auto initials HX)
-\`-abb 1 HXI\`  override initials (1–3 characters)
+\`-diff hard\`  easy, normal, hard or expert
+\`-shuffle\` · \`-swap 3 5\`  host, using lobby numbers
+\`-kick 3\`  host: anyone. Captains: own team only
+\`-a @player bowl\`  captains only, own team: bat, wk, alr or bowl
+\`-cc @player\`  choose a captain
 \`-ch @player\`  hand over hosting
+\`-ctn 1 Harbour XI\`  name team 1 (or 2)
+\`-abb 1 HXI\`  1–3 characters, or \`auto\`
 \`-dm\`  turn DM prompts on or off
-\`-pl\`  bring the lobby card down
-\`-hltma\`  time left before the lobby closes
-\`-toss\` \`-start\` \`-yeet\`  toss, review start, delete`
+\`-pl\`  repost the lobby card
+\`-hltma\`  time left before the lobby closes (15 minutes)
+\`-toss\` \`-start\`  toss, review and confirm
+\`-yeet\`  delete the game`
+    },
+    captain: {
+        label: "Toss and lineups", emoji: "🧢", hint: "Roles, batting order, bowling plans",
+        text: `**Toss** · Needs overs set and equal teams. A captain, host or admin can start it. Call **Heads** (MW logo) or **Tails** (T). The winner chooses bat or bowl. You can keep preparing teams afterwards.
+
+**Tap the cap** to manage your side. Player menus show BAT (bat), WK (gloves), ALR (bat and ball) and BOWL (ball).
+• **Roles** · choose each role group, then **Save roles**
+• **Batting** · pick a player and a position, then **Save order**. The first two open
+• **Bowling** · opening bowler plus Powerplay (first 30% of overs), Middle (next 45%) and Death (last 25%). Saves instantly
+• **Auto lineup** restores automatic roles and order. **Reset** also clears bowling plans. **Ready** is optional
+
+**Typed versions** (before play, using lobby numbers)
+\`-order 3 1 4 2\`  every teammate once
+\`-rotation 7 8\`  a repeating bowler sequence, no back-to-back overs
+Use \`auto\` with either to clear it.
+
+**Overs each bowler can send down**
+Match overs · BAT / ALR / BOWL
+1 · 1 / 1 / 1
+2–5 · 1 / 1 / 2
+6–10 · 1 / 1 / 3
+11–15 · 1 / 2 / 3
+16–20 · 1 / 2 / 4
+The keeper never bowls. Nobody bowls two overs in a row in team games. Short squads get bigger limits if needed.`
     },
     match: {
-        label: "During a match", emoji: "🎯",
-        text: `\`-live\`  bring the match card down, or resume a paused match
-\`-sb\`  scoreboards for each innings, and every player's stats
-\`-auto\`  let a bot play for you, and again to take over
-\`-auto @player\`  host control in practice only
+        label: "During a match", emoji: "🎯", hint: "Buttons, live card and captain calls",
+        text: `**Match card** · Tap **0** to defend or **1–6** to play or bowl. **4** is cyan and **6** is gold. Plain digits work the same if icons are unavailable.
 
-Tap 1–3 or 4–6. Grey 0 is defence. During catches the fielder can tap History. Score opens a private scorecard. At innings breaks tap Batting, Bowling or Analysis to change the shared page.
+**Top row** · The **cap** opens private nominations, subs and the break. **Score** (stumps) opens a private scorecard. **Scout** shows your opponent’s last six completed picks. See \`-help scout\`. After each innings, batting and bowling are shown together. **Analysis** opens the run chart.
+
+**Wickets** · The card shows the batter’s Discord photo, runs, balls, strike rate and dismissal. Bots and missing photos use the team crest.
+
+**Commands**
+\`-live\`  bring the card down, or resume a paused match
+\`-sb\`  scorecards and player stats
+\`-analysis\`  run chart
+\`-raw\`  stats with a CSV file
+\`-auto\`  let a bot play for you, and again to take back
+\`-auto @player\`  host or admin, practice games only
 
 **Captains**
-Before play use **-order 1 2 3 4** for batting and **-rotation 7 8** for bowling. Use your side’s roster numbers. Use **auto** to reset either plan.
-**-pass 2** transfers captaincy to a teammate.
-Choose early with **Captain**, invite a human substitute or request a 60s break. The star marks the suggested bowler.
-\`-np @player\`  choose your next batter or bowler
+\`-np @player\`  choose the next batter or bowler. ★ marks the suggested bowler
+\`-pass 2\`  give captaincy to a teammate
+\`-break\`  one 60 second pause
 \`-ff\`  forfeit
 
-**If you miss a ball**
-Batters move to last in the order after 3 misses, and are out after another 3. Bowlers are replaced after 3. See AFK and recovery.`
+Captains get 45 seconds for opening choices and 20 seconds later. After two missed prompts the bot stops asking for that innings. Use **the cap** or \`-np\` to take part again.`
     },
-    ranking: {
-        label:"Player rankings",emoji:"🏆",
-        text:`**-stats → Server rankings** shows your all-time ranks and qualification.
-**-lb → All-time rankings** lists the top ten. Try **-lb overall**, **-lb bat**, **-lb bowl**, **-lb field** or **-lb alr**.
-**-season** uses the current UTC year. Add a year or discipline, e.g. **-season 2026 field**.
+    scout: {
+        label: "Scout", emoji: "🔎", hint: "Read your opponent’s last six picks",
+        text: `**Public report** · Use \`-scout\` for yourself or \`-scout @player\` for someone else. The channel sees their last six completed picks this innings. **OUT** marks a dismissal when batting and **W** marks a wicket taken when bowling. Batters show runs, balls and strike rate. Bowlers show wickets, runs conceded, overs and economy. Wicket numbers cover the whole innings. It resets when the teams switch sides.
 
-Earn positive or negative impact by playing above or below your role’s scoring or bowling rate. A poor performance costs its actual shortfall. There is no extra deduction for losing, a duck or missing a batting opportunity.
+**Tap Scout on the live keypad.** Only you see the report. The striker sees the current bowler’s numbers. The bowler sees the striker’s shots. You must be playing manually.
 
-In 11v11 T20s, pressure contributions count 25% extra in either direction. Bowling credits chances created and dismissing set batters.
+**Read each pair from left to right**
+• **2 → 4** · the bowler picked 2 and conceded 4 runs.
+• **4 → W** · a wicket on 4. See the dismissed batter, score and dismissal below.
+• **6 → 3↓** · a dropped six earned three runs.
 
-BAT and WK use batting, BOWL uses bowling, ALR combines both. Overall ratings centre on 1,000. Qualify with 10 ranked appearances, 60 balls faced for batting or 60 delivered for bowling. Practice and autopilot are excluded.
+Read across each row, oldest first. The report counts up to six completed deliveries by that opponent this innings, even across overs. **Most used** includes ties. Plain digits replace unavailable number emojis.
 
-**Fielding** needs 5 chances. Catches help, drops hurt and small samples are adjusted towards the server catch rate.
-**All-rounder** needs 60 balls faced and 60 bowled in any role. Batting and bowling ratings carry equal weight.
+Current picks stay hidden. Scout does not pause the timer. Tap again for a fresh report. During a catch the selected fielder has a separate **History** button.`
+    },
+    team: {
+        label: "Subs and deputies", emoji: "🔄", hint: "Replace players or a missing captain",
+        text: `**Deputy** · \`-vc @teammate\`. If the captain misses a choice, the deputy takes over.
 
-**-stats → Match impact** shows the latest contributions. **Career progression** graphs your rating and rank. **Hall of fame** shows cap honours and personal bests.`
+**Acting captain** · \`-acting @teammate\`. Only when the captain and any deputy are unavailable. More than half the active humans must vote for the same person within 60 seconds.
+
+**Substitution** · \`-sub @outgoing @incoming\`, or use the **cap** button.
+• The new player must accept within 60 seconds
+• Two permanent changes per side per match
+• No bots, opponents or returning players
+• Not in duels or Super Overs
+• A ball in progress finishes first
+
+The new player takes over the role and slot, including protection score, repeat streak, shot limits, overs already bowled and dismissal status. Personal stats stay separate.
+
+**Break** · \`-break\` gives each side one 60 second reconnect pause per match.`
+    },
+    afk: {
+        label: "AFK and recovery", emoji: "⏳", hint: "Missed balls, pauses and cooldowns",
+        text: `A missed ball is replayed. A valid pick clears your miss count.
+
+**Batting** · 3 misses in a row moves you to the end. 3 more after returning is retired out.
+**Bowling** · 3 misses in a row takes you off. The captain picks a replacement, even mid-over.
+**Back again?** Use \`-ready\` to return to bowling and fielding.
+
+**No bowler left** · The bot checks every 15 seconds. After 12 misses a batter may bowl up to two overs in total. If there's still nobody, the side gets a final 60 seconds to return or substitute, or forfeits.
+
+**Pauses** · 8 missed turns in a row by all required players pauses the match. \`-live\` resumes it. It closes after 30 minutes paused.
+
+**Ranked AFK** · one incident per match. Within 24 hours:
+1st warning · 2nd 10 min · 3rd 30 min · 4th 2 hours · 5th+ 6 hours
+A cooldown blocks ranked starts and joining as a sub. Practice stays open.`
+    },
+    modes: {
+        label: "Game modes and bots", emoji: "🎮", hint: "Quick, duel, sprint, chase",
+        text: `\`-quick [overs] [size] [difficulty]\`
+You and bots. Default 2 overs, 4 a side, normal.
+
+\`-sprint [difficulty]\`
+Six balls and two wickets each, against bots.
+
+\`-chase [target] [overs] [difficulty]\`
+Bat once against bots. Default 24 in 2 overs.
+
+\`-duel [overs]\`
+One wicket, one against one. Your friend uses \`-j\`, then toss and start. Any matched number is out.
+
+\`-c\`
+Classic team match. See **Lobby and hosting**.
+
+\`-rematch\`
+Same teams again (not for cup games).
+
+**Bot difficulty**
+**easy** · favours low numbers
+**normal** · considers target, balls, wickets and your recent picks
+**hard** · leans more on your patterns
+**expert** · also learns repeating sequences
+
+Bots never see your current pick. Their catch guesses are random.`
+    },
+    cups: {
+        label: "Knockout cups", emoji: "🏆", hint: "4 or 8 player tournaments",
+        text: `Single elimination. Every fixture is a one over duel in this channel.
+
+\`-cup create 4\` or \`-cup create 8\`
+Open a cup. The host is entered automatically.
+
+\`-cup join\` / \`-cup leave\`
+Enter or withdraw before the draw.
+
+\`-cup start\`
+Draw the bracket and start the first duel.
+
+\`-cup next\`
+Start the next pairing, or replay a tie. The host, an admin or either player can use it.
+
+\`-cup\`
+Show the bracket. Winners advance automatically.
+
+\`-cup cancel\`
+Host or admin closes the cup between games.`
     },
     records: {
-        label: "Stats and history", emoji: "📊",
-        text: `\`-stats\` \`-stats @player\`  browse 15 portrait cards and filter by all, ranked or practice
-**Server rankings** shows all five all-time ranks and career totals. See **-help ranking** for scoring.
-**Batting analysis** and **Bowling analysis** show completed picks, wickets by number and opponent matchups. **Head-to-head** lists your most frequent human opponents.
-**Clutch & recovery** covers tracked 11v11 T20s.
-\`-lb\`  opens MVP. Choose a section, then a leaderboard. Try **-lb wickets**, **-lb potm** or **-lb overall**.
-MVP gives 1 point per run, 20 per wicket and 10 per catch.
-\`-history\`  recent matches and their scorecards
-\`-rematch\`  same teams again
-\`-raw\`  every player's stats, with a CSV file
+        label: "Stats and history", emoji: "📊", hint: "Profiles, head-to-head, old matches",
+        text: `**Profile** · \`-stats\` or \`-stats @player\` (also \`-profile\`)
+Add \`ranked\` or \`practice\` to filter, or use the buttons.
+15 cards: overview, batting, bowling, fielding, clutch, milestones, recent form, awards, server rankings, match impact, career progression, head-to-head, batting analysis, bowling analysis and hall of fame.
 
-**-profile ranked** or **-profile practice** filters your results.
-**-season** shows yearly ratings. **-h2h @player** compares opponents.
-**-records** lists server leaders. **-analysis** shows the run chart.
+**Comparing**
+\`-h2h @player\`  ranked record against someone
+\`-records\`  server leaders
 
-Leaderboards only count matches with a real player on both sides. If you use autopilot, that match doesn't count for you.`
+**Matches**
+\`-history\`  last ten results with scorecards
+\`-sb\` \`-analysis\` \`-raw\`  scorecard, run chart, CSV
+
+**Player of the Match** weighs a wicket as 20 runs and a catch as 10.
+
+**Badges** · Centurion 100 runs · Strike bowler 10 wickets · Safe hands 5 catches · On fire 3 wins in a row · Match star 1 Player of the Match.`
+    },
+    leaderboards: {
+        label: "Leaderboards", emoji: "🥇", hint: "Every -lb option",
+        text: `\`-lb\` opens the MVP top ten. Use the menus to switch, or type a key, like \`-lb wickets\`. All boards are all-time, ranked matches, this server.
+
+**MVP and awards** · impact (MVP), potm, wins
+**Batting** · runs, high, average, strike, boundaries, fours, sixes, fifties, hundreds, fast50, fast100
+**Bowling** · wickets, figures, bowlavg, economy, bowlsr, threes, fives, hats
+**Fielding** · catches, keeper, catchrate
+**Pressure** · pressure, pressurewkts, setwickets
+**Ratings** · overall, bat, bowl, field, alr
+
+**MVP points** · 1 per run, 20 per wicket, 10 per catch.
+
+**Minimums** · average needs 3 dismissals, strike rate 30 balls faced, economy 30 balls bowled, bowling average and strike rate 3 wickets, catch rate 5 chances.
+
+How the ratings work is in **Ratings and seasons**.`
+    },
+    ranking: {
+        label: "Ratings and seasons", emoji: "📈", hint: "How ratings and qualification work",
+        text: `**Impact** · You earn positive or negative impact by playing above or below your role's usual scoring or bowling rate. A poor game costs its actual shortfall. There's no extra penalty for losing, a duck or not getting a turn. In 11v11 T20s, pressure balls count 25% extra both ways.
+
+**Who is rated on what** · BAT and WK on batting, BOWL on bowling, ALR on both. Overall centres on 1,000.
+
+**To qualify**
+Overall · 10 ranked appearances
+Batting · 60 balls faced
+Bowling · 60 balls bowled
+Fielding · 5 catch chances (small samples are pulled towards the server average)
+All-rounder · 60 faced and 60 bowled
+
+Practice and autopilot don't count.
+
+**Seasons** run by UTC calendar year.
+\`-season\`  this year's overall table
+\`-season bat\` · \`-season 2026 field\`
+Options: overall, bat, bowl, field, alr.
+
+See your own place with **-stats → Server rankings**.`
+    },
+    commands: {
+        label: "All commands", emoji: "📜", hint: "Every command in one place",
+        text: `**Start** · \`-c\` \`-quick\` \`-duel\` \`-sprint\` \`-chase\` \`-cup\` \`-rematch\`
+**Lobby** · \`-j\` \`-l\` \`-switch\` \`-pl\` \`-so\` \`-fill\` \`-ab\` \`-diff\` \`-shuffle\` \`-swap\` \`-kick\` \`-a\` \`-cc\` \`-ch\` \`-ctn\` \`-abb\` \`-dm\` \`-hltma\` \`-toss\` \`-start\` \`-yeet\`
+**Match** · \`-live\` \`-sb\` \`-analysis\` \`-raw\` \`-auto\` \`-ready\` \`-ff\`
+**Captain** · \`-order\` \`-rotation\` \`-np\` \`-pass\` \`-vc\` \`-acting\` \`-sub\` \`-break\`
+**Stats** · \`-stats\` \`-scout\` \`-lb\` \`-season\` \`-h2h\` \`-records\` \`-history\`
+**Other** · \`-help\` \`-ping\`
+
+**Long forms** · \`-create\` \`-q\` \`-join\` \`-leave\` \`-lobby\` \`-overs\` \`-difficulty\` \`-role\` \`-captain\` \`-t\` \`-s\` \`-scoreboard\` \`-forfeit\` \`-profile\` \`-leaderboard\` \`-h\`
+
+Type **-help** followed by a topic or command, for example \`-help cup\` or \`-help toss\`.`
+    },
+    trouble: {
+        label: "Something not working?", emoji: "🔧", hint: "Stuck cards, permissions, expired buttons",
+        text: `**Card buried or stuck** · \`-live\` reposts it, or resumes a paused match.
+
+**"This control has expired"** · Use the newest card. \`-live\` for a match, \`-pl\` for a lobby.
+
+**"There's no lobby here"** · Open one with \`-c\`, or play bots with \`-quick\`.
+
+**Already a game in this channel** · Finish it, or the host can use \`-yeet\`.
+
+**Buttons missing in quick or duel** · Those modes use fixed rosters. Use \`-c\` for custom teams.
+
+**Bot says it's missing permissions** · It needs View Channel, Send Messages and Embed Links (plus Send Messages in Threads for threads). Attach Files is needed for images and CSVs. Without it you get text.
+
+**No DM turn prompts** · The host turns them on with \`-dm\`, and your DMs must be open. The card buttons always work.
+
+**Is the bot alive?** · \`-ping\``
     }
 };
 
+// Words people are likely to type after -help, including command names.
+const TOPICS = {
+    start: "basics play quick howto",
+    scoring: "rules runs overs superover tie ranked practice results",
+    protection: "spam antispam repeat repeats",
+    shots: "zero defence defense hattrick hattricks limits",
+    catches: "catch drop drops keeper fielding",
+    host: "lobby c create j join l leave switch so overs fill ab diff shuffle swap kick a role roles cc ch ctn abb dm pl hltma start yeet settings",
+    captain: "toss t order rotation lineup lineups quota quotas bowling captaincy",
+    scout: "scouting picks report opponent",
+    match: "live sb scoreboard analysis raw auto np pass ff forfeit",
+    team: "sub subs vc acting break deputy",
+    afk: "ready cooldown cooldowns pause",
+    modes: "duel sprint chase rematch bots difficulty mode",
+    cups: "cup tournament knockout",
+    records: "stats profile h2h history badges potm",
+    leaderboards: "lb leaderboard mvp",
+    ranking: "rankings season seasons rating ratings",
+    commands: "command all list",
+    trouble: "troubleshooting error errors permissions stuck ping help h"
+};
+const ALIASES = new Map(Object.entries(TOPICS).flatMap(([page, words]) => words.split(" ").map(word => [word, page])));
+
 function helpCard(page = "start") {
-    const p = Object.hasOwn(PAGES,page) ? PAGES[page] : PAGES.start;
+    const asked = String(page).toLowerCase().replace(/^-/, "");
+    const keys = Object.keys(PAGES);
+    const key = Object.hasOwn(PAGES, asked) ? asked : ALIASES.get(asked) || "start";
+    const p = PAGES[key];
     return {
-        embeds: [views.embed(`${p.emoji} ${p.label}`, p.text).setAuthor({ name: "MID WICKET  •  HELP" })],
+        embeds: [views.embed(`${p.emoji} ${p.label}`, p.text).setAuthor({ name: "MID WICKET  •  HELP" })
+            .setFooter({ text: `Page ${keys.indexOf(key) + 1} of ${keys.length}  •  -help ${key}` })],
         components: [views.row(new StringSelectMenuBuilder().setCustomId("hp").setPlaceholder("Choose a topic")
-            .addOptions(Object.entries(PAGES).map(([value, x]) => ({ label: x.label, emoji: x.emoji, value, default: x === p }))))]
+            .addOptions(Object.entries(PAGES).map(([value, x]) => ({ label: x.label, description: x.hint, ...signature.topic(value,x.emoji), value, default: value === key }))))]
     };
 }
 
 const handlers = {
-    help: async ({ message,args }) => send(message, helpCard(args?.[0]?.toLowerCase())),
+    help: async ({ message,args }) => send(message, helpCard(args?.[0])),
     ping: async ({ message }) => send(message, `🏓 Pong! ${Math.max(0, Math.round(message.client.ws.ping))}ms`)
 };
 module.exports = { handlers, helpCard };

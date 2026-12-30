@@ -3,6 +3,7 @@
 const path = require("node:path");
 
 const insights = require("./insights");
+/** One row per match, one per human per match, plus saved games, cups and rematch data. */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS matches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -35,6 +36,10 @@ CREATE TABLE IF NOT EXISTS last_games (channel_id TEXT PRIMARY KEY, data TEXT NO
 CREATE TABLE IF NOT EXISTS live_lobbies (channel_id TEXT PRIMARY KEY, data TEXT NOT NULL, saved_at INTEGER NOT NULL);
 `;
 
+/**
+ * Each entry is an SQL aggregate. `having` sets the minimum to qualify; `asc` means lower is better.
+ * These strings go straight into SQL, so never build them from user input.
+ */
 const LEADERBOARDS = {
     boundaries:{label:"Most boundaries",value:"SUM(fours+sixes)",format:String},
     catchrate:{label:"Catch conversion",value:"100.0*SUM(catches)/SUM(catches+drops)",having:"SUM(catches+drops)>=5",format:v=>v.toFixed(1)+"%",note:"Minimum 5 chances"},
@@ -66,9 +71,11 @@ const LEADERBOARDS = {
     economy: { label: "Best economy", value: "SUM(runs_conceded) * 6.0 / SUM(balls_bowled)", having: "SUM(balls_bowled) >= 30", asc: true, format: v => v.toFixed(2), note: "Needs 5 overs bowled" }
 };
 
+/** Null when the database couldn't open. Callers check available(). */
 let db = null;
 let checkpoint;
 
+/** Consistent snapshot of the live database (VACUUM INTO). */
 function backup() {
     if (!db || db.memory) throw new Error("A file-backed database is required");
     const dest = db.name + ".backup-" + Date.now() + ".db";
@@ -76,6 +83,7 @@ function backup() {
     return dest;
 }
 
+/** Creates or upgrades tables. An older file database is backed up first. */
 function migrate() {
     const version = db.pragma("user_version", { simple: true });
     if (version > 3) throw new Error("Newer database version " + version);
@@ -94,6 +102,7 @@ function migrate() {
     })();
 }
 
+/** Opens the database and prepares the checkpoint statement. Returns false on failure. */
 function open(file = path.join(__dirname, "cricketbot.db")) {
     try {
         ratingCache.clear();
@@ -116,6 +125,7 @@ function open(file = path.join(__dirname, "cricketbot.db")) {
 
 const available = () => Boolean(db);
 
+/** Saves a finished match, its player rows and detail stats in one transaction. */
 function recordMatch({ lobby, summary, winner, result, ranked, potmId, rows }) {
     if (!db) return null;
     return db.transaction(() => {
@@ -147,6 +157,7 @@ function recordMatch({ lobby, summary, winner, result, ranked, potmId, rows }) {
     })();
 }
 
+/** Changes the winner after a Super Over, including each player's win or loss. */
 function setResult(matchId, winner, result, decider = null) {
     db.transaction(() => {
         const row = db.prepare("SELECT summary FROM matches WHERE id = ?").get(matchId);
@@ -163,6 +174,7 @@ function setResult(matchId, winner, result, decider = null) {
     })();
 }
 
+/** Records the result, removes the live checkpoint and keeps a rematch copy, all or nothing. */
 function commitGame(lobby, write) {
     return db.transaction(() => {
         const id = write();
@@ -174,11 +186,13 @@ function commitGame(lobby, write) {
     })();
 }
 
+/** Recently finished games, for rematch and Super Over after a restart. */
 function loadFinished(ttl) {
     db.prepare("DELETE FROM last_games WHERE saved_at < ?").run(Date.now() - ttl);
     return readRows("last_games");
 }
 
+/** Pass data to save, null to delete, or nothing to read. */
 function cup(channelId, data) {
     if (data === null) return db.prepare("DELETE FROM cups WHERE channel_id=?").run(channelId);
     if (data) db.prepare("INSERT OR REPLACE INTO cups VALUES (?,?)").run(channelId, JSON.stringify(data));
@@ -186,6 +200,7 @@ function cup(channelId, data) {
     return row ? JSON.parse(row.data) : null;
 }
 
+/** Totals, bests, recent form and badges for one player. Scope is all, ranked or practice. */
 function career(guildId, userId, scope = "all") {
     if (!db) return null;
     const filter = scope === "ranked" ? " AND ranked=1" : scope === "practice" ? " AND ranked=0" : "";
@@ -213,6 +228,7 @@ function career(guildId, userId, scope = "all") {
     return total;
 }
 
+/** Where this player places on each career total. */
 function profileRanks(guildId,userId){
     const entry=careerEntry(guildId,userId);
     const totals=db.prepare(`SELECT * FROM (
@@ -226,6 +242,7 @@ function profileRanks(guildId,userId){
     return {...totals,entry,rating:entry?.rating,overallRank:entry?.rank};
 }
 
+/** Top ten ranked players for one metric. */
 function leaderboard(guildId, metric) {
     const def = LEADERBOARDS[metric];
     if (!db || !Object.hasOwn(LEADERBOARDS, metric)) return [];
@@ -249,6 +266,7 @@ function getMatch(guildId, id) {
 // Completed scorecards are immutable for rating purposes. A Super Over
 // changes the winner but does not alter these performance inputs.
 const ratingCache=new Map();
+/** Performance ratings, cached until a newer match is saved. `year` null means all time. */
 function ratings(guild,year=null){
     const key=guild+"/"+year;
     const latest=year==null?db.prepare("SELECT MAX(id) id FROM matches WHERE guild_id=?").get(guild).id
@@ -269,6 +287,7 @@ function seasonEntry(guild,id){
 }
 function profilePage(guild,id,scope,page){return insights.pageData(db,guild,id,scope,page);}
 
+/** Counts only ranked matches where the two were on opposite sides. */
 function headToHead(guild, a, b) {
     const results = db.prepare(`SELECT a.outcome, json_extract(m.summary, '$.players."' || a.user_id || '".side') as sa,
         json_extract(m.summary, '$.players."' || b.user_id || '".side') as sb
@@ -279,10 +298,12 @@ function headToHead(guild, a, b) {
     return totals;
 }
 
+/** Checkpoint of a live game, used to resume after a restart. */
 function saveLobby(channelId, data) {
     checkpoint.run(channelId, JSON.stringify(data), Date.now());
 }
 function deleteLobby(channelId) { db?.prepare("DELETE FROM live_lobbies WHERE channel_id = ?").run(channelId); }
+/** Skips a corrupt row rather than failing the whole startup. */
 function readRows(table) {
     return db.prepare("SELECT channel_id, data FROM " + table).all().flatMap(row => {
         try { return [JSON.parse(row.data)]; }
@@ -292,11 +313,13 @@ function readRows(table) {
 function loadLobbies() { return db ? readRows("live_lobbies") : []; }
 function close() { ratingCache.clear(); db?.close(); db = null; checkpoint = null; }
 
+/** Records an AFK incident and drops those older than 24 hours. */
 function logAbsence(guild,player,game,now=Date.now()){
     if(!db)return;
     db.prepare("DELETE FROM afk_events WHERE at<=?").run(now-86400000);
     db.prepare("INSERT OR IGNORE INTO afk_events VALUES(?,?,?,?)").run(guild,player,game,now);
 }
+/** When this player may next play ranked, or 0. Grows with incidents in the last 24 hours. */
 function cooldown(guild,player,now=Date.now()){
     if(!db)return 0;
     const {n,last}=db.prepare("SELECT COUNT(*) n,MAX(at) last FROM afk_events WHERE guild=? AND player=? AND at>?").get(guild,player,now-86400000);

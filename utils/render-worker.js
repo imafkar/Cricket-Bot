@@ -5,7 +5,7 @@ const render = require("./render");
 parentPort.on("message", async ({ method, args }) => {
     try {
         if (method === "liveImage") args.push({}); // cache ownership stays with the main thread
-        if (method === "potmImage" && args[1]) args[1] = Buffer.from(args[1]);
+        if ((method === "potmImage" || method === "wicketImage") && args[1]) args[1] = Buffer.from(args[1]);
         const png = await render[method](...args);
         if (!png) return parentPort.postMessage(null);
         const bytes = Uint8Array.from(png);
