@@ -36,7 +36,12 @@ CREATE TABLE IF NOT EXISTS live_lobbies (channel_id TEXT PRIMARY KEY, data TEXT 
 `;
 
 const LEADERBOARDS = {
-    impact: {label:"Mid Wicket MVP points",value:"SUM(runs+20*wickets+10*catches)",format:v=>v+" pts",note:"1 per run · 20 per wicket · 10 per catch"},
+    boundaries:{label:"Most boundaries",value:"SUM(fours+sixes)",format:String},
+    catchrate:{label:"Catch conversion",value:"100.0*SUM(catches)/SUM(catches+drops)",having:"SUM(catches+drops)>=5",format:v=>v.toFixed(1)+"%",note:"Minimum 5 chances"},
+    pressure:{label:"Pressure runs",value:"SUM(pressure_runs)",format:String,note:"11v11 T20 pressure balls"},
+    pressurewkts:{label:"Pressure wickets",value:"SUM(pressure_wickets)",format:String,note:"11v11 T20 pressure balls"},
+    setwickets:{label:"Set batters dismissed",value:"SUM(set_wickets)",format:String,note:"Batters on 30 or more"},
+    impact: {label:"Mid Wicket MVP",value:"SUM(runs+20*wickets+10*catches)",format:v=>v+" pts",note:"1 per run · 20 per wicket · 10 per catch"},
     high: {label:"Highest score",value:"MAX(runs)",format:v=>v+" runs"},
     fifties: {label:"Most fifties",value:"SUM(runs BETWEEN 50 AND 99)",format:String},
     hundreds: {label:"Most hundreds",value:"SUM(runs>=100)",format:String},
@@ -209,9 +214,7 @@ function career(guildId, userId, scope = "all") {
 }
 
 function profileRanks(guildId,userId){
-    const year=new Date().getUTCFullYear();
-    const season=ratings(guildId,year);
-    const entry=season.find(p=>p.uid===userId);
+    const entry=careerEntry(guildId,userId);
     const totals=db.prepare(`SELECT * FROM (
         SELECT user_id, SUM(runs) runs, SUM(wickets) wickets, SUM(catches) catches, SUM(potm) potm,
         RANK() OVER (ORDER BY SUM(runs) DESC) battingRank,
@@ -220,7 +223,7 @@ function profileRanks(guildId,userId){
         RANK() OVER (ORDER BY SUM(potm) DESC) awardRank
         FROM player_matches WHERE guild_id=? AND ranked=1 GROUP BY user_id
     ) WHERE user_id=?`).get(guildId,userId);
-    return {...totals,year,entry,rating:entry?.rating,seasonRank:entry?.rank};
+    return {...totals,entry,rating:entry?.rating,overallRank:entry?.rank};
 }
 
 function leaderboard(guildId, metric) {
@@ -246,9 +249,10 @@ function getMatch(guildId, id) {
 // Completed scorecards are immutable for rating purposes. A Super Over
 // changes the winner but does not alter these performance inputs.
 const ratingCache=new Map();
-function ratings(guild,year){
+function ratings(guild,year=null){
     const key=guild+"/"+year;
-    const latest=db.prepare("SELECT MAX(id) id FROM matches WHERE guild_id=? AND played_at>=? AND played_at<?")
+    const latest=year==null?db.prepare("SELECT MAX(id) id FROM matches WHERE guild_id=?").get(guild).id
+        :db.prepare("SELECT MAX(id) id FROM matches WHERE guild_id=? AND played_at>=? AND played_at<?")
         .get(guild,Date.UTC(year,0,1),Date.UTC(year+1,0,1)).id;
     const hit=ratingCache.get(key);
     if(hit && hit.latest===latest)return hit.rows;
@@ -256,6 +260,9 @@ function ratings(guild,year){
     if(ratingCache.size>=32)ratingCache.delete(ratingCache.keys().next().value);
     ratingCache.set(key,{latest,rows});
     return rows;
+}
+function careerEntry(guild,id){
+    return ratings(guild).find(p=>p.uid===id);
 }
 function seasonEntry(guild,id){
     return ratings(guild,new Date().getUTCFullYear()).find(p=>p.uid===id);
@@ -297,7 +304,7 @@ function cooldown(guild,player,now=Date.now()){
     return until>now?until:0;
 }
 module.exports = {
-    seasonEntry,profilePage,profileRanks,logAbsence,cooldown,
+    careerEntry,seasonEntry,profilePage,profileRanks,logAbsence,cooldown,
     LEADERBOARDS, open, close, backup, ratings, headToHead, commitGame, loadFinished, cup, available, recordMatch, setResult, career, leaderboard, history, getMatch,
     saveLobby, deleteLobby, loadLobbies
 };

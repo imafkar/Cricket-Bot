@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Mid Wicket • Stats gallery</title>
+<style>body{font:16px system-ui;background:#070e24;color:white;margin:20px auto;text-align:center}
+main{display:flex;flex-wrap:wrap;justify-content:center;gap:32px}section{width:min(94vw,460px)}
+select{padding:10px;background:#162953;border:1px solid #47679d;color:white;font:inherit;border-radius:6px;max-width:100%}
+img{width:100%;margin-top:15px}h1,h2{margin:6px;color:#ffce42}p{color:#bcdbff}</style>
+<h1>Mid Wicket</h1><p>Preview with sample data · Choose a category or open a card at full size</p>
+<main><section><h2>-stats</h2><select aria-label="Stats category" id="page"></select>
+<a><img alt="Player stats"></a></section><section><h2>-lb</h2>
+<select aria-label="Leaderboard section" id="group"></select> <select aria-label="Metric" id="metric"></select>
+<a><img alt="Leaderboard"></a></section></main>
+<script>
+const groups={"awards":{"label":"MVP & awards","keys":["impact","potm","wins"]},"batting":{"label":"Batting","keys":["runs","high","average","strike","boundaries","fours","sixes","fifties","hundreds","fast50","fast100"]},"bowling":{"label":"Bowling","keys":["wickets","figures","bowlavg","economy","bowlsr","threes","fives","hats"]},"fielding":{"label":"Fielding","keys":["catches","keeper","catchrate"]},"clutch":{"label":"Pressure & breakthroughs","keys":["pressure","pressurewkts","setwickets"]},"rankings":{"label":"All-time rankings","keys":["overall","bat","bowl","field","alr"]}},labels={"boundaries":"Most boundaries","catchrate":"Catch conversion","pressure":"Pressure runs","pressurewkts":"Pressure wickets","setwickets":"Set batters dismissed","impact":"Mid Wicket MVP","high":"Highest score","fifties":"Most fifties","hundreds":"Most hundreds","fours":"Most fours","sixes":"Most sixes","fast50":"Fastest fifty","fast100":"Fastest hundred","bowlavg":"Best bowling average","bowlsr":"Best bowling strike rate","figures":"Best bowling figures","threes":"Most 3–4 wicket hauls","fives":"Most 5+ wicket hauls","hats":"Most hat-tricks","keeper":"Most keeper catches","runs":"Most runs","wickets":"Most wickets","wins":"Most wins","catches":"Most catches","potm":"Player of the match awards","average":"Best batting average","strike":"Best strike rate","economy":"Best economy","overall":"Overall rating","bat":"Batting rating","bowl":"Bowling rating","field":"Fielding rating","alr":"All-rounder rating"},topics={"overview":"Player overview","batting":"Batting","bowling":"Bowling","fielding":"Fielding & keeping","pressure":"Clutch & recovery","records":"Milestones & records","form":"Recent form","awards":"Awards & badges","ranks":"Server rankings","impact":"Match impact","progress":"Career progression","rivals":"Head-to-head","shots":"Batting analysis","deliveries":"Bowling analysis","hall":"Hall of fame"};
+const [page,group,metric]=document.querySelectorAll("select");
+function show(i,key){const img=document.images[i];img.parentNode.href=img.src=key+".png"}
+page.onchange=()=>show(0,page.value);
+metric.onchange=()=>show(1,"lb-"+metric.value);
+group.onchange=()=>{metric.replaceChildren(...groups[group.value].keys.map(k=>new Option(labels[k],k)));metric.onchange()};
+for(const [k,v] of Object.entries(topics))page.add(new Option(v,k));
+for(const [k,v] of Object.entries(groups))group.add(new Option(v.label,k));
+page.onchange();group.onchange();
+</script></html>

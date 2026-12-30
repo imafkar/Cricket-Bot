@@ -1,6 +1,6 @@
-// All inputs come from ranked human scorecards for one guild and UTC year.
+// All inputs come from ranked human scorecards for one guild, optionally limited to a UTC year.
 // The signed residuals are linear, so totals produce the same result as
-// scoring every match against that season's role rates and adding them.
+// scoring every match against the selected period’s role rates and adding them.
 const PRESSURE = 0.25;
 const totals = () => ({games:0, runs:0, balls:0, net:0, bowled:0, pr:0, pb:0, pn:0, pd:0});
 const metrics = Object.keys(totals());
@@ -31,7 +31,15 @@ class Season {
     players=new Map();
     roles=new Map();
     pool=totals();
+    fielders=new Map();
     add(row){
+        // Fielding-only appearances must not change the role baselines or overall workload.
+        const f=this.fielders.get(row.uid)||{uid:row.uid,catches:0,chances:0,fieldGames:0};
+        f.name=row.name;
+        f.catches+=row.catches||0;
+        f.chances+=(row.catches||0)+(row.drops||0);
+        f.fieldGames++;
+        this.fielders.set(row.uid,f);
         if(!row.balls&&!row.bowled)return;
         const {uid,role}=row;
         const p=this.players.get(uid)||{uid,roles:new Map(),...totals()};
@@ -89,7 +97,31 @@ class Season {
         assign(rows,"batScore",60,"balls","batRank");
         assign(rows,"bowlScore",60,"bowled","bowlRank");
         assign(rows,"rating",10,"games","rank");
-        return rows.sort((a,b)=>b.rating-a.rating||b.games-a.games||a.uid.localeCompare(b.uid));
+        // Put the two disciplines on comparable scales before weighting them equally.
+        standardize(rows.filter(r=>r.batRank),"batScore","batZ");
+        standardize(rows.filter(r=>r.bowlRank),"bowlScore","bowlZ");
+        const both=rows.filter(r=>r.batRank && r.bowlRank);
+        for(const r of both)r.alrScore=Math.round(1000+50*(r.batZ+r.bowlZ));
+        assign(both,"alrScore",60,"balls","alrRank");
+
+        const byId=new Map(rows.map(r=>[r.uid,r]));
+        let caught=0,chances=0;
+        for(const f of this.fielders.values()){
+            caught+=f.catches;
+            chances+=f.chances;
+        }
+        const conversion=chances?caught/chances:0;
+        for(const f of this.fielders.values()){
+            let row=byId.get(f.uid);
+            if(!row){
+                if(!f.chances)continue;
+                row={games:0,balls:0,bowled:0};
+                rows.push(row);
+            }
+            Object.assign(row,f,{fieldScore:100*(f.catches+5*conversion)/(f.chances+5)});
+        }
+        assign(rows,"fieldScore",5,"chances","fieldRank");
+        return rows.sort((a,b)=>(b.rating??-Infinity)-(a.rating??-Infinity)||b.games-a.games||a.uid.localeCompare(b.uid));
     }
 }
 module.exports={Season,impact};

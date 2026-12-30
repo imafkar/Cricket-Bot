@@ -9,16 +9,16 @@ function insights(e,page,c,scope){
     const d=c.detail;
     const field=(name,value)=>e.addFields({name,value});
     if(page==="impact"||page==="progress"){
-        e.setDescription(d.year+"  ·  Ranked games  ·  Oldest to newest");
+        e.setDescription("All time  ·  Ranked games  ·  Oldest to newest");
         if(!d.entry){
-            field("No rated appearances yet","Face or bowl a ball in a ranked match this season.");
+            field("No rated appearances yet","Face or bowl a ball in a ranked match.");
         }else if(page==="impact"){
             field("Match   /   batting   /   bowling",d.recent.map(m=>
                 "**#"+m.id+"**   ·   "+(m.balls?signed(m.bat):"—")+"   /   "+(m.bowled?signed(m.bowl):"—")+"   ·   "+m.role.toUpperCase()).join("\n"));
             e.setFooter({text:"Above or below the current role baseline. Includes pressure weight. These are contributions, not rating changes."});
         }else{
             const h=d.history;
-            field("Season rating   ·   "+d.entry.rating,graph(h.map(m=>m.rating)));
+            field("All-time rating   ·   "+d.entry.rating,graph(h.map(m=>m.rating)));
             field("Overall rank   ·   "+rank(d.entry.rank),graph(h.filter(m=>m.rank).map(m=>-m.rank))||"Qualifies after 10 appearances.");
             field("Match   /   rating   /   rank",h.map((m,i)=>
                 "**#"+m.id+"**   ·   "+m.rating+"   ·   "+rank(m.rank)+(i?"   ("+(m.rating>h[i-1].rating?"+":"")+(m.rating-h[i-1].rating)+")":"")).join("\n"));

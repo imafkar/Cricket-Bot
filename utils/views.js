@@ -10,7 +10,7 @@ const engine = require("../systems/engine");
 const { ROLE_INFO } = require("../systems/roleManager");
 const { participants,participantSide,findPlayer:activePlayer, teamOf, teamName, teamCodes, captainOf, isAuto, other, allPlayers, catcherName } = require("../systems/players");
 const { readiness } = require("../systems/lobbies");
-const { LEADERBOARDS } = require("../database/db");
+const boards = require("./leaderboards");
 const f = require("./format");
 const { draw } = require("./graphics");
 
@@ -637,7 +637,8 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
     const labels={all:"All matches",ranked:"Ranked",practice:"Practice"};
     const components=[row(...Object.entries(labels).map(([id,label])=>
         button("profile:"+user.id+":"+id+":"+page,label,scope===id?ButtonStyle.Primary:ButtonStyle.Secondary,{disabled:scope===id})))];
-    const e=embed(null,null,C.brand).setAuthor({name:user.name,...(user.avatar?{iconURL:user.avatar}:{})});
+    const author={name:user.name,...(user.avatar?{iconURL:user.avatar}:{})};
+    const e=embed(null,null,C.brand).setAuthor(author);
     const payload={embeds:[e],components,attachments:[],files:[]};
     if(!c) {
         e.setTitle(labels[scope]+" · No games yet");
@@ -650,7 +651,22 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
             .map(([value,label])=>({value,label,default:value===page})))));
     if(page!=="overview"){
         profile.detail(e,page,c,labels[scope]);
-        return payload;
+        if(!images)return payload;
+        const portrait=await profileAvatar(user.avatar);
+        return withImage(draw("profileImage",[user,c,scope,portrait,page]),image=>{
+            if(image){
+                const alt=[e.data.title,e.data.description,...(e.data.fields||[]).map(v=>v.name+" "+v.value),e.data.footer?.text].filter(Boolean).join("\n");
+                const card=embed(profile.topics[page]).setAuthor(author).setImage("attachment://profile.png");
+                // The chart shows three server seasons. Keep older personal caps accessible.
+                if(page==="hall" && c.detail.years?.length){
+                    const honours=e.data.fields.find(f=>f.name==="Personal season honours");
+                    if(honours)card.addFields(honours);
+                }
+                payload.embeds=[card];
+                payload.files=[png(image,"profile.png",alt)];
+            }
+            return payload;
+        });
     }
     const record="Played "+c.matches+" · Won "+c.wins+" · Lost "+c.losses+" · Tied "+c.ties+" · Win rate "+Math.round(100*c.wins/c.matches)+"%";
     const form=c.form.map(m=>m.outcome).join("  ");
@@ -659,8 +675,8 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
         value:s.rows.map(([label,value])=>label+" **"+String(value).replace("*"," not out")+"**").join("\n")
     }));
     const fielding="Catches "+c.catches+" · Drops "+c.drops+" · Win streak "+c.streak+" · Player of the Match "+c.potm;
-    const ranks=c.season && ["Season","Batting","Bowling"].map((label,i)=>{
-        const n=[c.season.rank,c.season.batRank,c.season.bowlRank][i];
+    const ranks=c.careerRank && ["All-time overall","Batting","Bowling","Fielding","All-rounder"].map((label,i)=>{
+        const n=[c.careerRank.rank,c.careerRank.batRank,c.careerRank.bowlRank,c.careerRank.fieldRank,c.careerRank.alrRank][i];
         return label+" "+(n?"#"+n:"provisional");
     }).join("  ·  ");
     const footer=[ranks,scope==="all" && c.ranked+" of "+c.matches+" ranked", c.badges.join("  ·  ")].filter(Boolean);
@@ -679,20 +695,25 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
     });
 }
 
-function leaderboardCard(metric, rows) {
-    const def = LEADERBOARDS[metric], medal = ["🥇", "🥈", "🥉"];
-    const lines = rows.map(r=>{
-        const rank=rows.findIndex(other=>other.score===r.score)+1;
-        return (medal[rank-1] || "\`"+rank+".\`")+"  **"+f.safe(r.name)+"**  ·  "+def.format(r.score)+"  ·  "+f.plural(r.matches,"match").replace("matchs","matches");
+function leaderboardCard(metric,results,images=true) {
+    const data=boards.display(metric,results);
+    const group=Object.values(boards.groups).find(g=>g.keys.includes(metric));
+    const menu=(id,placeholder,options)=>row(new StringSelectMenuBuilder().setCustomId(id)
+        .setPlaceholder(placeholder).addOptions(options));
+    const components=[
+        menu("ldsection","Choose a section",Object.entries(boards.groups).map(([value,g])=>({value,label:g.label,default:g===group}))),
+        menu("ld","Choose a leaderboard",group.keys.map(value=>({value,label:boards.metrics[value].label,default:value===metric})))
+    ];
+    const lines=data.rows.map(r=>"#"+r.rank+"  **"+f.safe(r.name)+"**  ·  "+r.value+"  ·  "+r.matches+(r.matches===1?" game":" games")).join("\n");
+    const e=embed(data.title,null,C.gold).setAuthor({name:"MID WICKET  •  "+data.period});
+    return withImage(images && lines && draw("leaderboardImage",[data]),image=>{
+        if(image)e.setImage("attachment://leaders.png");
+        else {
+            e.setDescription(lines||"Nobody has qualified yet. Only ranked games count.");
+            if(data.note)e.setFooter({text:data.note});
+        }
+        return {embeds:[e],components,attachments:[],files:image?[png(image,"leaders.png",lines)]:[]};
     });
-    const e = embed(def.label, lines.join("\n") || "Nobody has qualified yet. Leaderboards count matches with a real player on **both** sides.", C.gold)
-        .setAuthor({ name: "MID WICKET  •  LEADERBOARD" });
-    if (def.note) e.setFooter({ text: def.note });
-    return {
-        embeds: [e],
-        components: [row(new StringSelectMenuBuilder().setCustomId("ld").setPlaceholder("Choose a leaderboard")
-            .addOptions(Object.entries(LEADERBOARDS).map(([value, d]) => ({ label: d.label, value, default: value === metric }))))]
-    };
 }
 
 function historyCard(matches) {

@@ -98,10 +98,10 @@ async function profileImage(user,c,scope="all",avatar=null,page="overview"){
     const {g,rect,gradient,path,circle,text,end,mid,grid,strip,table,finish}=surface();
     const onlyRanked=["ranks","impact","progress","hall"].includes(page);
     const filter=onlyRanked?"Ranked matches":names[scope];
-    const season=c.season||c.ranks?.entry||c.detail?.entry;
+    const career=c.careerRank||c.ranks?.entry||c.detail?.entry;
     const practice=scope==="practice"&&!onlyRanked;
-    text(practice?"PRACTICE":"SEASON RANK",337,34,21,ice,129);
-    end(practice?"UNRANKED":season?.rank?rank(season.rank):"PROVISIONAL",580,34,season?.rank?40:20,gold,110);
+    text(practice?"PRACTICE":"OVERALL RANK",337,34,21,ice,129);
+    end(practice?"UNRANKED":career?.rank?rank(career.rank):"PROVISIONAL",580,34,career?.rank?40:20,gold,110);
     const words=user.name.trim().toUpperCase().split(/\s+/),last=words.pop();
     if(words.length)text(words.join(" "),27,105,49,ice,323,"left","MW Label");
     text(last,24,words.length?174:142,96,white,327);
@@ -113,7 +113,7 @@ async function profileImage(user,c,scope="all",avatar=null,page="overview"){
         g.save();g.beginPath();g.arc(467,154,83,0,Math.PI*2);g.clip();
         g.drawImage(face,(face.width-side)/2,(face.height-side)/2,side,side,384,71,166,166);
         g.restore();
-    }else mid(Array.from(words[0]||"")[0]||"",430,154,0,white,1);
+    }
     if(!face)mid((words.length?Array.from(words[0])[0]:"")+(Array.from(last)[0]||"?"),467,154,80,white,132);
     path("M0 223 H315 L291 263 H0Z",gold);
     if(onlyRanked)text("RANKED    /    THIS SERVER",25,243,21,ink,250);
@@ -139,14 +139,14 @@ async function profileImage(user,c,scope="all",avatar=null,page="overview"){
             text(i?"BOWLING":"BATTING",28,y+35,35,ink);
             path("M219 "+(y+13)+" h121 l-12 44 h-121 Z","#071740");
             text("RANK",224,y+35,19,ice);
-            end(rank(i?season?.bowlRank:season?.batRank),321,y+34,33,accent,55);
+            end(rank(i?career?.bowlRank:career?.batRank),321,y+34,33,accent,55);
             end(i?c.wickets:c.runs,459,y+34,61,white,115);
             text(i?"WICKETS":"RUNS",472,y+39,24,accent);
             grid(data.slice(0,4),y+100,36);
             rect(24,y+154,552,1,"#ffffff30");grid(data.slice(4),y+184,36);
         });
         rect(0,849,600,2,gold);grid(field,888,37,gold);
-        return finish("Career record    /    "+filter);
+        return finish(practice?"Practice   /   Unranked":filter+"   /   All-time   •   Fielding "+rank(career?.fieldRank)+"   •   All-rounder "+rank(career?.alrRank));
     }
     const d=c.detail;
     const index=Object.keys(topics).indexOf(page)+1;
@@ -217,12 +217,118 @@ async function profileImage(user,c,scope="all",avatar=null,page="overview"){
         note="1 per run    /    20 per wicket    /    10 per catch";break;
     case "ranks":{
         const a=c.ranks,p=a.entry;
-        strip(339,"Season standings",a.year+"   /   RATING "+(p?.rating??"–"));
-        table(["DISCIPLINE","QUALIFICATION","RANK"],[
-            ["Overall",(p?.games||0)+" / 10 games",rank(p?.rank)],
-            ["Batting",(p?.balls||0)+" / 60 balls",rank(p?.batRank)],
-            ["Bowling",(p?.bowled||0)+" / 60 balls",rank(p?.bowlRank)]],394,625,[.34,.42,.24]);
-        strip(635,"Career totals","RANKED ONLY",cyan);
-        table(["CATEGORY","TOTAL","RANK"],[["Runs",a.runs,a.battingRank],["Wickets",a.wickets,a.bowlingRank],["Catches",a.catches,a.fieldingRank],["POTM awards",a.potm,a.awardRank]].map(([k,n,r])=>[k,n||0,rank(n&&r)]),690,950,[.5,.25,.25]);
+        strip(339,"All-time rankings","RANKED ONLY");
+        const progress=(n,min,unit)=>(n||0)>=min?"Qualified":(n||0)+"/"+min+" "+unit;
+        const both=(p?.batRank && p?.bowlRank)?"Qualified":Math.min(p?.balls||0,60)+" + "+Math.min(p?.bowled||0,60);
+        table(["DISCIPLINE","QUALIFICATION","RATING","RANK"],[
+            ["Overall",progress(p?.games,10,"games"),p?.rating,rank(p?.rank)],
+            ["Batting",progress(p?.balls,60,"balls"),p?.batScore?.toFixed(4),rank(p?.batRank)],
+            ["Bowling",progress(p?.bowled,60,"balls"),p?.bowlScore?.toFixed(4),rank(p?.bowlRank)],
+            ["Fielding",progress(p?.chances,5,"chances"),p?.fieldRank?p.fieldScore.toFixed(2)+"%":"–",rank(p?.fieldRank)],
+            ["All-rounder",both,p?.alrScore,rank(p?.alrRank)]],394,664,[.29,.32,.23,.16]);
+        strip(664,"Career totals","RANKED ONLY",cyan);
+        note="All-rounder   /   60 balls faced + 60 bowled";
+        table(["CATEGORY","TOTAL","RANK"],[["Runs",a.runs,a.battingRank],["Wickets",a.wickets,a.bowlingRank],["Catches",a.catches,a.fieldingRank],["POTM awards",a.potm,a.awardRank]].map(([k,n,r])=>[k,n||0,rank(n&&r)]),719,950,[.5,.25,.25]);
         break;
     }
+    case "impact":{
+        if(!d.entry){empty("Play a ranked match to start tracking impact");break}
+        const rows=d.recent;
+        strip(339,"Role impact","ALL TIME   /   LAST "+rows.length);
+        table(["MATCH","ROLE","BATTING","BOWLING"],rows.map(m=>[
+            "#"+m.id,m.role.toUpperCase(),m.balls?[signed(m.bat),color(m.bat)]:"–",
+            m.bowled?[signed(m.bowl),color(m.bowl)]:"–"]),394,900,[.27,.19,.27,.27]);
+        mid("ABOVE PAR   +                  BELOW PAR   −",300,926,20,ice);
+        note="Includes pressure weighting   /   Not rating changes";break;
+    }
+    case "progress":{
+        if(!d.entry){empty("Face or bowl a ball in a ranked game");break}
+        const h=d.history;
+        for(const [j,key] of ["rating","rank"].entries()){
+            const y=339+282*j;
+            strip(y,j?"Overall rank":"Rating",j?rank(d.entry.rank):String(d.entry.rating),j?cyan:gold);
+            const vals=h.map(m=>m[key]).filter(Number.isFinite);
+            if(!vals.length){mid("Qualify after 10 appearances",300,y+160,26,ice);continue}
+            const min=Math.min(...vals),max=Math.max(...vals);
+            for(let k=0;k<4;k++)rect(37,y+107+40*k,526,1,"#ffffff30");
+            let prev;
+            h.forEach((m,i)=>{
+                const v=m[key],x=h.length===1?300:42+i*516/(h.length-1);
+                if(!j)mid("#"+m.id,x,y+251,17,ice,51);
+                if(v==null)return;
+                const Y=y+165+(j?1:-1)*(v-(min+max)/2)*110/(max-min||1);
+                if(prev)path("M"+prev.x+" "+prev.Y+"L"+x+" "+Y,j?cyan:gold,3);
+                circle(x,Y,6,j?cyan:gold);
+                mid(j?rank(v):v,x,Y-21,18,white,52);
+                prev={x,Y};
+            });
+        }
+        mid("OLDEST    →    NEWEST     /     HIGHER IS BETTER",300,916,21,ice);
+        note="All time   /   Last "+h.length+" ranked appearances";break;
+    }
+    case "rivals":
+        strip(339,"Most faced","HUMAN OPPONENTS");
+        table(["OPPONENT","P","W","L","T"],d.map(p=>[p.name,p.games,[p.wins,mint],[p.losses,red],p.ties]),
+            394,943,[.52,.12,.12,.12,.12]);break;
+    case "shots":
+    case "deliveries":{
+        const batting=page==="shots",total=d.picks.reduce((a,b)=>a+b,0);
+        if(!total){empty("No tracked picks yet in this filter");break}
+        strip(339,batting?"Shot selection":"Delivery mix",total+" PICKS");
+        const mx=Math.max(...d.picks);
+        for(const [label,x] of [["PICK",48],["USED",150],["SHARE",403],[batting?"OUT":"WKTS",540]])mid(label,x,415,18,ice);
+        d.picks.forEach((n,i)=>{
+            const y=450+i*35;
+            rect(27,y-14,42,28,i===4?mint:i===6?gold:"#2266c5");
+            mid(i,48,y,23,i===4||i===6?ink:white);
+            end(n,177,y,23,white,92);
+            rect(192,y-6,149,12,"#1a3466");
+            rect(192,y-6,149*n/mx,12,n===mx?gold:cyan);
+            mid(pct(n,total),403,y,23);mid(d.outs[i],540,y,23,gold);
+        });
+        table([batting?"VS BOWLERS":"VS BATTERS","RUNS","BALLS",batting?"OUT":"WKTS"],
+            d.opponents.map(p=>[p.name,p.runs,p.balls,p.wickets]),686,940);
+        note=d.tracked+" games tracked   /   "+(batting?d.caught+" caught   /   "+d.bowled+" bowled":filter);break;
+    }
+    case "hall":{
+        strip(339,"Season honours","SERVER LEADERS");
+        if(!d.recent.length){empty("No cap winners recorded yet");break}
+        d.recent.forEach(([year,leaders],i)=>{
+            const y=401+120*i;
+            rect(15,y,570,111,"#102355");
+            mid(year,79,y+46,34,white);
+            mid(Number(year)===d.year?"CURRENT":"FINAL",79,y+79,17,ice);
+            for(const [j,key,best] of [[0,"runs","topRuns"],[1,"wickets","topWickets"]]){
+                const ties=leaders.filter(p=>p[key]>0&&p[key]===p[best]);
+                const Y=y+30+j*51;
+                circle(158,Y,9,j?"#bd82ff":"#ff962c");
+                text(ties[0]?.name||"–",178,Y,25,white,208);
+                if(ties.length>1)text("+"+(ties.length-1),390,Y,19,ice,35);
+                end(ties.length?ties[0][key]+(j?" WKTS":" RUNS"):"–",568,Y,22,j?"#d4adff":gold,135);
+            }
+        });
+        strip(765,"Personal bests","SINGLE MATCH",cyan);
+        const r=d.records;
+        grid([["Runs",r.runs],["Sixes",r.sixes],["Wickets",r.wickets],["Catches",r.catches]],867);
+        note="Orange   /   Most runs      •      Purple   /   Most wickets";break;
+    }
+    }
+    return finish(note);
+}
+
+function leaderboardImage({title,section,rows,note,period}){
+    const {text,mid,end,strip,table,finish}=surface();
+    end(period,577,34,23,ice,240);
+    text(section.toUpperCase(),26,104,26,cyan,530);
+    text(title.toUpperCase(),24,163,55,white,550);
+    text("SERVER LEADERBOARD",26,230,23,ice);
+    end("TOP 10",572,230,26,gold,180);
+    strip(263,"First place",rows[1]?.rank===1?"SHARED LEAD":"",gold);
+    text(rows[0].name,24,375,46,white,335);
+    end(rows[0].value,578,375,44,gold,193);
+    table(["RANK","PLAYER","GAMES","RESULT"],rows.map(r=>[
+        ["#"+r.rank,r.rank===1?gold:r.rank<4?cyan:white],r.name,r.matches,[r.value,r.rank===1?gold:white]
+    ]),431,950,[.14,.42,.15,.29]);
+    return finish(note||"Ranked matches only   /   Equal scores share a place");
+}
+module.exports={profileImage,leaderboardImage};

@@ -71,20 +71,20 @@ A host enters automatically with **-cup create 4** or **-cup create 8**. Players
 |---|---|
 | `-stats`, `-profile @player` | Career, recent results, streak and badges. Switch between All matches, Ranked and Practice using the buttons, or open a filter directly with `-stats ranked` or `-stats practice`. |
 | `-profile ranked`, `-profile practice` | Filter by the player's eligibility. A mention also works |
-| `-lb [metric]` | Top ten by runs, wickets, wins, catches, potm, average, strike or economy |
-| `-season [year] [bat or bowl]` | Overall, batting or bowling performance for a UTC season. Try `-season bat` or `-season 2026 bowl`. |
+| `-lb [metric]` | Server top ten. Starts on MVP. Choose a section, then a leaderboard. |
+| `-season [year] [discipline]` | Separate UTC calendar-year standings. Choose overall, bat, bowl, field or alr. Try `-season bat` or `-season 2026 bowl`. |
 | `-h2h @opponent` | Ranked head-to-head results on opposite sides |
 | `-records` | Server leaders in five counting categories |
 | `-history` | Ten most recent results and their saved scorecards |
 
 Ranked play requires at least one human on each side who never used autopilot. Individual autopilot users and first-innings forfeits are excluded from ranked figures. Practice rows still contribute to all-games profiles. The bot picks the Player of the Match by weighing a wicket as 20 runs and a catch as 10. If players are level, the winning team goes first, then fewer runs conceded. This score is never shown.
 
-Season rankings count above- and below-par contributions equally. Use **-help ranking** or read the [season scoring guide](RANKINGS.md). Overall needs 10 ranked appearances. Batting and bowling each need 60 balls in that discipline. Batting average needs three dismissals for the leaderboard, strike rate requires 30 balls faced, and economy requires 30 balls bowled.
+All-time and yearly rankings count above- and below-par contributions equally. Use **-help ranking** or read the [ranking guide](RANKINGS.md). Overall needs 10 ranked appearances. Batting and bowling each need 60 balls in that discipline. Fielding requires five catch chances. All-rounder requires 60 balls faced and 60 bowled. Batting average needs three dismissals for the leaderboard, strike rate requires 30 balls faced, and economy requires 30 balls bowled.
 
 Profile badges reflect the selected scope. Centurion needs 100 cumulative runs, Strike bowler needs 10 wickets, Safe hands needs five catches, On fire needs a current streak of three wins, and Match star needs a Player of the Match award.
 ## Player profile menu
 
-Use **-stats** or **-stats @player**. Switch between all, ranked and practice matches with the buttons. Choose one of 15 categories from the menu. The selected category stays open when changing filters if the filter contains games.
+Use **-stats** or **-stats @player**. Switch between all, ranked and practice matches with the buttons. Choose one of 15 portrait cards from the menu. Each uses the player’s Discord avatar or initials. Open the [sample gallery](samples/portraits/index.html) locally to preview every card. If Discord blocks attachments, the bot keeps the menus and shows text. The selected category stays open when changing filters if the filter contains games.
 
 | Category | What it shows |
 |---|---|
@@ -96,9 +96,9 @@ Use **-stats** or **-stats @player**. Switch between all, ranked and practice ma
 | Milestones & records | Best score, fastest 50 and 100 in balls, milestone counts, best figures, hauls and hat-tricks |
 | Recent form | Last five results with runs and wickets, current streak and win rate |
 | Awards & badges | Player of the Match, badges and Mid Wicket MVP points |
-| Server rankings | Current overall, batting and bowling ranks, qualification and all-time ranked standings |
+| Server rankings | All-time overall, batting, bowling, fielding and all-rounder ranks, qualification and career totals |
 | Match impact | Signed contributions by role for recent ranked games |
-| Career progression | Graphs of rating and place over the last ten ranked appearances this season |
+| Career progression | Graphs of rating and place over the last ten ranked appearances across years |
 | Head-to-head | Frequent human opponents and results |
 | Batting analysis | Shot distribution and dismissals by number |
 | Bowling analysis | Pick distribution and wickets by number |
@@ -106,4 +106,19 @@ Use **-stats** or **-stats @player**. Switch between all, ranked and practice ma
 
 Equal all-time totals share a place. Server rankings always exclude practice. MVP points are runs plus 20 per wicket and 10 per catch. A 3–4 wicket haul and a 5+ haul are separate buckets. A duck is a dismissal for zero with at least one ball faced. A golden duck uses one ball. These summary-based counts can include AFK retirement after facing balls. Detailed tracking begins with the new player_details table. Existing matches still count for totals, but detailed milestones, keeper catches, hat-tricks and pressure figures are not backfilled. See [pressure rules](tests/pressure-500k.md) for thresholds.
 
-Use **-lb** to browse 23 ranked leaderboards. New keys include **high**, **fifties**, **hundreds**, **fours**, **sixes**, **fast50**, **fast100**, **bowlavg**, **bowlsr**, **figures**, **threes**, **fives**, **hats**, **keeper** and **impact**. This game has no run-outs, stumpings or adjudicated team fair-play award. Dot balls and maidens stay off the profile. See the [signed performance trial](tests/penalty-250k.md) for the comparison behind the scoring rules.
+## Leaderboard menu
+
+**-lb** and **-lb mvp** open the all-time MVP leaderboard for this server. The first dropdown changes section and opens its first leaderboard. The second switches metrics within that section. Both update the same message. Type a key directly, for example **-lb fast50**. Equal scores share a rank.
+
+| Section | Keys |
+|---|---|
+| MVP & awards | impact (MVP), potm (Player of the Match awards), wins |
+| Batting | runs, high, average, strike, boundaries, fours, sixes, fifties, hundreds, fast50, fast100 |
+| Bowling | wickets, figures, bowlavg, economy, bowlsr, threes, fives, hats |
+| Fielding | catches, keeper, catchrate |
+| Pressure & breakthroughs | pressure, pressurewkts, setwickets |
+| All-time rankings | overall, bat, bowl, field, alr |
+
+All six sections use all-time ranked matches on this server. Catch conversion needs five chances. Bowling average and strike rate need three wickets. Pressure covers tracked 11v11 T20s. Set wickets count batters dismissed on 30 or more. Use **-lb field** for adjusted fielding performance or **-lb catchrate** for raw conversion. **-lb alr** weighs batting and bowling equally across roles. Use **-season** separately for annual rankings. Practice games never count towards the leaderboards.
+
+This game has no run-outs, stumpings or adjudicated team fair-play award. Dot balls and maidens stay off the profile. See the [signed performance trial](tests/penalty-250k.md) for the comparison behind the scoring rules.

@@ -62,7 +62,7 @@ function save(ranked=1){
         players[id]={name:"Human"+id,role:"alr",side};
         const good=id==="101";
         rows.push({userId:id,name:players[id].name,outcome:side==="A"?"L":"W",ranked,potm:0,batted:1,out:1,runs,
-            balls:6,fours:0,sixes:0,wickets:good?2:1,ballsBowled:6,runsConceded:good?6:21,maidens:0,catches:0,drops:0});
+            balls:6,fours:0,sixes:0,wickets:good?2:1,ballsBowled:6,runsConceded:good?6:21,maidens:0,catches:good?1:0,drops:good?0:1});
         stats[id]={out:true,dismissal:"b Test",outPicks:[0,0,1],wicketPicks:[0,0,1]};
         histories.bat[id]=[5,6,2,2,3,2];
         histories.bowl[id]=[2,3,4,1,6,5];
@@ -80,6 +80,12 @@ test("ranked profiles, cap leaders, trends, opponents and pick breakdowns share 
     const a=db.seasonEntry("guild","101");
     assert.equal(a.rank,1);
     assert.equal(a.games,10);
+    const boards=require("../utils/leaderboards");
+    const overall=boards.entries("guild","overall");
+    assert.equal(overall[0].rank,1);
+    assert.equal(overall[0].score,a.rating);
+    assert.ok(overall.every(r=>r.matches>=10));
+    assert.deepEqual(boards.entries("elsewhere","bat"),[]);
     assert.equal(db.ratings("guild",year-1).length,0);
     assert.equal(db.ratings("elsewhere",year).length,0);
     const page=(key,scope="ranked")=>db.profilePage("guild","101",scope,key);
@@ -98,9 +104,9 @@ test("ranked profiles, cap leaders, trends, opponents and pick breakdowns share 
     for(const key of ["rivals","impact","hall","shots","deliveries","progress","ranks"]){
         const card=await w.press("101","profile:101:all",{message:msg,values:[key]});
         assert.equal(card.updated.embeds[0].title,topics[key]);
-        assert.ok(card.updated.embeds[0].fields.length>0);
+        assert.ok(card.updated.files.length || card.updated.embeds[0].fields.length);
     }
-    for(const cmd of ["-season","-season bat","-season "+year+" bowl"]){
+    for(const cmd of ["-season","-season bat","-season field","-season alr","-season "+year+" bowl"]){
         await w.say("101",cmd);
         assert.match(w.channel.last().embeds[0].description,/Human101/);
     }
@@ -116,4 +122,39 @@ test("legacy match summaries supply roles and sides without inventing picks",()=
     sqlite.transaction(()=>{migrate(sqlite);migrate(sqlite)})();
     assert.deepEqual(sqlite.prepare("SELECT role,side,analysis FROM player_insights").all(),[{role:"wk",side:"A",analysis:null}]);
     sqlite.close();
+});
+
+test("career combines years while annual qualifying totals stay separate",async t=>{
+    db.open(":memory:");t.after(db.close);
+    const now=t.mock.method(Date,"now",()=>Date.UTC(year-1,11,31));
+    for(let i=0;i<6;i++)save();
+    assert.equal(db.careerEntry("guild","101").rank,undefined);
+    now.mock.mockImplementation(()=>Date.UTC(year,0,1));
+    for(let i=0;i<4;i++)save();
+    save(0);
+    now.mock.restore();
+    const boards=require("../utils/leaderboards");
+    const p=db.profileRanks("guild","101").entry;
+    assert.deepEqual([p.games,p.chances,p.fieldRank,p.alrRank,p.rank],[10,10,1,1,1]);
+    assert.equal(db.seasonEntry("guild","101").rank,undefined);
+    assert.equal(db.ratings("guild",year-1)[0].games,6);
+    assert.equal(db.profilePage("guild","101","all","progress").history.length,10);
+    for(const mode of boards.groups.rankings.keys){
+        assert.equal(boards.entries("guild",mode)[0].name,"Human101");
+    }
+    const w=world();
+    await w.say("101","-stats");
+    assert.match(w.channel.last().embeds[0].footer.text,/All-time overall #1/);
+    await w.say("101","-season alr");
+    assert.match(w.channel.last().embeds[0].description,/provisional/);
+});
+test("fielding-only players qualify independently and shared scores tie",()=>{
+    const s=new Season();
+    for(const [uid,catches,drops] of [["one",5,0],["two",5,0],["three",4,1],["four",4,0]]){
+        s.add({uid,name:uid,catches,drops});
+    }
+    const rows=s.table();
+    assert.deepEqual(rows.map(p=>p.fieldRank).sort(),[1,1,3,undefined]);
+    assert.ok(rows.every(p=>!p.rank&&!p.alrRank));
+    assert.ok(rows.find(p=>p.uid==="one").fieldScore<100);
 });

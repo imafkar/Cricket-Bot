@@ -1,6 +1,6 @@
 # Mid Wicket 3.4.0
 
-See [season rankings and profile pages](RANKINGS.md) for signed performance scoring, qualification, cap winners and the new analysis views. Use **-help ranking** in Discord.
+See [career rankings, seasons and profile pages](RANKINGS.md) for signed performance scoring, qualification, cap winners and the new analysis views. Use **-help ranking** in Discord.
 
 See the [match rules and examples](RULES.md) and [command list](COMMANDS.md). In Discord, use **-help protection** for repeat penalties and **-help afk** for recovery.
 
@@ -70,3 +70,7 @@ The SQLite file defaults to **database/cricketbot.db**. Store this directory on 
 - Lobby expiry defaults to 15 minutes. An idle match pauses after eight fully missed turns and normally closes after 30 paused minutes. A pending final save is held for retry. Rematch controls expire after six hours. Saved scorecards stay in history.
 - Set **CRICKET_TEXT_ONLY=1** to disable generated graphics. CSV exports still require Attach Files.
 - Adjust timers, bot pace, colours, AFK limits and channel repost thresholds in **config.js**. Restart after changing them. Keep team sizes within the supplied 4–11 role tables.
+
+## Player cards and leaderboards
+
+Use **-stats** for 15 portrait views and **-lb** for the all-time server MVP and 32 other leaderboards. **-lb overall**, **-lb bat**, **-lb bowl**, **-lb field** and **-lb alr** show career ratings. **-season** keeps yearly results separate. See the [menu guide](COMMANDS.md#leaderboard-menu). Run `node tests/portrait-samples.js` and open [the local gallery](samples/portraits/index.html) to explore both menus with synthetic data.

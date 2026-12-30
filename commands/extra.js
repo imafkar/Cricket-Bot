@@ -1,3 +1,4 @@
+const boards=require("../utils/leaderboards");
 const { attachments } = require("../systems/permissions");
 const config = require("../config");
 const db = require("../database/db");
@@ -96,17 +97,16 @@ async function records({ message, user, command, args, lobby }) {
     if (command === "season") {
         const year=Number(args.find(a=>/^\d+$/.test(a))??new Date().getUTCFullYear());
         const mode=args.find(a=>!/^\d+$/.test(a))?.toLowerCase()||"overall";
-        if(year<2000||year>9999||!["overall","bat","bowl"].includes(mode))
-            return notice(message,"Use -season [year] [bat|bowl].");
-        const [key,title,limit]=mode==="bat"?["batRank","Batting","60 balls faced"]:
-            mode==="bowl"?["bowlRank","Bowling","60 balls bowled"]:["rank","Overall","10 appearances"];
+        if(year<2000||year>9999||!boards.groups.rankings.keys.includes(mode))
+            return notice(message,"Use -season [year] [bat|bowl|field|alr].");
+        const {rank:key,label:title,note:limit,score,format}=boards.metrics[mode];
         const all=db.ratings(guild,year);
         const lines=all.filter(p=>p[key]).sort((a,b)=>a[key]-b[key]).slice(0,10).map(p=>{
-            const score=mode==="overall"?p.rating:(mode==="bat"?p.batScore:p.bowlScore).toFixed(4);
-            return "**#"+p[key]+"**  "+safe(p.name)+"  ·  "+score+"  ·  "+p.games+" played";
+            const games=mode==="field"?p.fieldGames:p.games;
+            return "**#"+p[key]+"**  "+safe(p.name)+"  ·  "+format(p[score])+"  ·  "+games+" played";
         });
         const text=lines.join("\n")||(all.length?"Everyone is provisional.":"No ranked appearances this year.");
-        return send(message,{embeds:[views.embed(year+"  /  "+title,text).setFooter({text:"Qualification · "+limit+"   |   -stats for your progress"})]});
+        return send(message,{embeds:[views.embed(year+"  /  "+title,text).setFooter({text:"Qualification · "+limit+"   |   UTC year"})]});
     }
     if (command === "h2h") {
         const other = message.mentions.users.first();

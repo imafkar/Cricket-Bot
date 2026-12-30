@@ -414,8 +414,10 @@ test("profile renders the selected Discord avatar and survives broken images",as
     assert.equal(fetchMock.mock.calls[0].arguments[0],user.avatar);
     const profile=await loadImage(card.files[0].attachment);
     g.clearRect(0,0,128,128);
-    g.drawImage(profile,0,0);
-    assert.deepEqual([...g.getImageData(74,77,1,1).data],[255,0,255,255]);
+    assert.equal(profile.width,1200);
+    assert.equal(profile.height,1980);
+    g.drawImage(profile,-934,-308);
+    assert.deepEqual([...g.getImageData(0,0,1,1).data],[255,0,255,255]);
     fetchMock.mock.mockImplementation(async()=>new Response("broken"));
     const fallback=await views.statsCard(user,c);
     assert.ok(fallback.files[0].attachment.equals(await render.profileImage(user,c)));

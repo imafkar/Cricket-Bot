@@ -20,10 +20,12 @@ function detail(e,page,c,scope){
         e.setDescription("Ranked matches only  ·  This server");
         const p=a.entry;
         const place=(n,used,limit)=>n?"#"+n:"Provisional · "+used+"/"+limit;
-        field(a.year+" season",[["Overall",place(p?.rank,p?.games||0,10)],["Rating",p?.rating],
-            ["Batting",place(p?.batRank,p?.balls||0,60)],["Bowling",place(p?.bowlRank,p?.bowled||0,60)]]);
+        field("All-time ratings",[["Overall",place(p?.rank,p?.games||0,10)],["Rating",p?.rating],
+            ["Batting",place(p?.batRank,p?.balls||0,60)],["Bowling",place(p?.bowlRank,p?.bowled||0,60)],
+            ["Fielding",p?.fieldRank?"#"+p.fieldRank+" · "+p.fieldScore.toFixed(2)+"%":place(null,p?.chances||0,5)+" chances"],
+            ["All-rounder",p?.alrRank?"#"+p.alrRank+" · "+p.alrScore:"Provisional · "+(p?.balls||0)+"/60 faced · "+(p?.bowled||0)+"/60 bowled"]]);
 
-        field("All-time standings",[["Batting · runs",mark(a.runs,a.battingRank)],
+        field("Career totals by rank",[["Batting · runs",mark(a.runs,a.battingRank)],
             ["Bowling · wickets",mark(a.wickets,a.bowlingRank)],["Fielding · catches",mark(a.catches,a.fieldingRank)],
             ["Player of the Match",mark(a.potm,a.awardRank)]]);
         e.setFooter({text:"Equal totals share a place. Practice games do not affect ranks."});

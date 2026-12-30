@@ -28,6 +28,10 @@ test('profile dropdown, scoped details, records, shared ranks and all leaderboar
     assert.equal(select.options.length,Object.keys(topics).length)
     for(const value of Object.keys(topics)){
         const card=(await w.press('100',select.custom_id,{message:initial,values:[value]})).updated
+        if(require('../utils/render').available() && process.env.CRICKET_TEXT_ONLY!=='1'){
+            const image=card.files[0].attachment
+            assert.deepEqual([image.readUInt32BE(16),image.readUInt32BE(20)],[1200,1980],value)
+        }
         if(value!=='overview'){
             assert.equal(card.embeds[0].title,topics[value])
             assert.deepEqual(card.attachments,[])
@@ -35,7 +39,40 @@ test('profile dropdown, scoped details, records, shared ranks and all leaderboar
             assert.equal(back.embeds[0].title,topics[value])
         }
     }
-    for(const key in db.LEADERBOARDS)assert.ok((await w.press('100','ld',{values:[key]})).updated)
+    const boards=require('../utils/leaderboards')
+    assert.deepEqual(Object.values(boards.groups).flatMap(g=>g.keys).sort(),Object.keys(boards.metrics).sort())
+    for(const command of ['-lb','-lb mvp','-lb potm']){
+        await w.say('100',command)
+        const card=w.channel.last()
+        assert.equal(card.embeds[0].title,boards.metrics[command.endsWith('potm')?'potm':'impact'].label)
+        assert.equal(card.components.length,2)
+    }
+    // Discord can reject the upload after acknowledging a menu interaction.
+    const {handleInteraction}=require('../commands/buttons')
+    for(const [customId,value] of [['ld','impact'],[select.custom_id,'batting']]){
+        let deferred=false,updated
+        await handleInteraction({
+            isButton:()=>false,isStringSelectMenu:()=>true,customId,values:[value],guildId:'guild',
+            user:{id:'100',username:'Tester'},message:initial,
+            deferUpdate:async()=>{deferred=true},
+            editReply:async payload=>{
+                if(payload.files.length)throw Object.assign(new Error('Attachment rejected'),{code:50013})
+                updated=payload
+            }
+        })
+        assert.ok(deferred && updated)
+        assert.equal(updated.components.length,2)
+        assert.deepEqual(updated.attachments,[])
+        assert.match(updated.embeds[0].data.description,/201 pts|All matches/)
+    }
+    const tied=boards.display('impact',boards.entries('guild','impact'))
+    assert.deepEqual(tied.rows.map(r=>[r.rank,r.value]),[[1,'201 pts'],[1,'201 pts']])
+    for(const [key,section] of Object.entries(boards.groups)){
+        const card=(await w.press('100','ldsection',{values:[key]})).updated
+        assert.deepEqual(card.components[1].components[0].options.map(o=>o.value),section.keys)
+        assert.deepEqual(card.attachments,[])
+    }
+    for(const key in boards.metrics)assert.ok((await w.press('100','ld',{values:[key]})).updated)
 })
 test('engine records milestone delivery, pressure balls and a completed hat-trick',()=>{
     const team=prefix=>['bat','bat','bat','bat','wk','alr','alr','bowl','bowl','bowl','bowl'].map((role,i)=>({role,id:prefix+i,name:prefix+i}))

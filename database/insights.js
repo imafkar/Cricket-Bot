@@ -61,8 +61,8 @@ function migrate(db){
     }
 }
 
-function season(db,guild,year=YEAR(),uid=null,page=null){
-    const games=db.prepare(`SELECT p.match_id id,p.user_id uid,p.name,i.role,p.runs,p.balls,
+function season(db,guild,year=null,uid=null,page=null){
+    const games=db.prepare(`SELECT p.match_id id,p.user_id uid,p.name,i.role,p.runs,p.balls,p.catches,p.drops,
         p.balls_bowled bowled,3*p.wickets-p.runs_conceded+i.adjustment net,
         COALESCE(d.pressure_balls,0) pb,COALESCE(d.pressure_runs,0) pr,
         COALESCE(d.pressure_bowled,0) pd,
@@ -70,8 +70,8 @@ function season(db,guild,year=YEAR(),uid=null,page=null){
         FROM matches m JOIN player_matches p ON p.match_id=m.id
         JOIN player_insights i ON i.match_id=m.id AND i.user_id=p.user_id
         LEFT JOIN player_details d ON d.match_id=m.id AND d.user_id=p.user_id
-        WHERE m.guild_id=? AND p.ranked=1 AND m.played_at>=? AND m.played_at<? ORDER BY m.id`)
-        .all(guild,Date.UTC(year,0,1),Date.UTC(year+1,0,1));
+        WHERE m.guild_id=? AND p.ranked=1 ${year==null?"":"AND m.played_at>=? AND m.played_at<?"} ORDER BY m.id`)
+        .all(guild,...(year==null?[]:[Date.UTC(year,0,1),Date.UTC(year+1,0,1)]));
     const mine=uid?games.filter(r=>r.uid===uid&&(r.balls||r.bowled)).slice(-10):[];
     const checkpoints=new Set(page==="progress"?mine.map(r=>r.id):[]);
     const current=new Season(),history=[];
@@ -85,14 +85,14 @@ function season(db,guild,year=YEAR(),uid=null,page=null){
     }
     const rows=current.table();
     if(!uid)return rows;
-    const entry=rows.find(p=>p.uid===uid);
+    const entry=rows.find(p=>p.uid===uid && p.games);
     const recent=mine.map(r=>({id:r.id,role:r.role,balls:r.balls,bowled:r.bowled,
         ...impact(r,current.baseline(r.role))}));
     return {year,entry,history,recent};
 }
 
 function pageData(db,guild,id,scope,page){
-    if(page==="progress"||page==="impact")return season(db,guild,YEAR(),id,page);
+    if(page==="progress"||page==="impact")return season(db,guild,null,id,page);
     const filter=scope==="ranked"?" AND p.ranked=1":scope==="practice"?" AND p.ranked=0":"";
     if(page==="rivals"){
         return db.prepare(`SELECT o.user_id uid,o.name,COUNT(*) games,SUM(p.outcome='W') wins,

@@ -1,3 +1,4 @@
+const boards=require("../utils/leaderboards");
 const { attachments } = require("../systems/permissions");
 // Every button and menu. Ids look like "group:value", and nothing is kept in memory,
 // so buttons keep working after a restart.
@@ -16,6 +17,23 @@ const { userFrom } = require("./reply");
 
 const whisper = (i, payload) => i.reply({ ...(typeof payload === "string" ? { content: payload } : payload), flags: MessageFlags.Ephemeral });
 const NO_GAME = "That game is over. Use `-c` to open a new lobby.";
+
+async function updateGraphic(i,build){
+    const defer=typeof i.editReply==="function" && typeof i.deferUpdate==="function";
+    if(defer)await i.deferUpdate();
+    const update=payload=>defer?i.editReply(payload):i.update(payload);
+    const payload=await build(attachments(i));
+    try { return await update(payload); }
+    catch(error) {
+        if (!payload.files.length || (![50013,50035,40005].includes(error.code) && error.status!==413)) throw error;
+        return update(await build(false));
+    }
+}
+function showLeaders(i,key){
+    if(!db.available()||!Object.hasOwn(boards.metrics,key))return whisper(i,"Leaderboard unavailable.");
+    const rows=boards.entries(i.guildId,key);
+    return updateGraphic(i,images=>views.leaderboardCard(key,rows,images));
+}
 
 /** Say nothing if it worked (the card shows it), or explain privately if it didn't. */
 async function answer(i, result) {
@@ -133,7 +151,8 @@ const groups = {
         return flow.forfeit(lobby, side);
     },
     hp: i => i.update(helpCard(i.values[0])),
-    ld: i => i.update(views.leaderboardCard(i.values[0], db.leaderboard(i.guildId, i.values[0]))),
+    ld: i => showLeaders(i,i.values[0]),
+    ldsection: i => showLeaders(i,boards.groups[i.values[0]]?.keys?.[0]),
     async profile(i,[id,scope,previous]) {
         const page=i.values?.[0]||previous||"overview";
         if (!["all","ranked","practice"].includes(scope) || !db.available()) return whisper(i,"Stats are unavailable.");
@@ -141,15 +160,10 @@ const groups = {
         if (!author) return whisper(i,"Open a new profile with `-stats`.");
         const who={id,name:author.name,avatar:author.iconURL || author.icon_url};
         const c=db.career(i.guildId,id,scope);
-        if(c && page==="overview" && scope!=="practice")c.season=db.seasonEntry(i.guildId,id);
+        if(c && scope!=="practice")c.careerRank=db.careerEntry(i.guildId,id);
         if(c && page==="ranks")c.ranks=db.profileRanks(i.guildId,id);
         if(c)c.detail=db.profilePage(i.guildId,id,scope,page);
-        const payload=await views.statsCard(who,c,scope,attachments(i),page);
-        try { return await i.update(payload); }
-        catch(error) {
-            if (!payload.files.length || (![50013,50035,40005].includes(error.code) && error.status!==413)) throw error;
-            return i.update(await views.statsCard(who,c,scope,false,page));
-        }
+        return updateGraphic(i,images=>views.statsCard(who,c,scope,images,page));
     },
     async hs(i) {
         const summary = db.getMatch(i.guildId, Number(i.values[0]));

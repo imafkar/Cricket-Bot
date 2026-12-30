@@ -137,9 +137,10 @@ Choose early with **Captain** or use the dropdowns during play.
 Batters move to last in the order after 3 misses, and are out after another 3. Bowlers are replaced after 3. See AFK and recovery.`
     },
     ranking: {
-        label:"Season ratings",emoji:"🏆",
-        text:`**-season** overall · **-season bat** batting · **-season bowl** bowling
-Add a UTC year, e.g. **-season 2026 bowl**.
+        label:"Player rankings",emoji:"🏆",
+        text:`**-stats → Server rankings** shows your all-time ranks and qualification.
+**-lb → All-time rankings** lists the top ten. Try **-lb overall**, **-lb bat**, **-lb bowl**, **-lb field** or **-lb alr**.
+**-season** uses the current UTC year. Add a year or discipline, e.g. **-season 2026 field**.
 
 Earn positive or negative impact by playing above or below your role’s scoring or bowling rate. A poor performance costs its actual shortfall. There is no extra deduction for losing, a duck or missing a batting opportunity.
 
@@ -147,15 +148,19 @@ In 11v11 T20s, pressure contributions count 25% extra in either direction. Bowli
 
 BAT and WK use batting, BOWL uses bowling, ALR combines both. Overall ratings centre on 1,000. Qualify with 10 ranked appearances, 60 balls faced for batting or 60 delivered for bowling. Practice and autopilot are excluded.
 
+**Fielding** needs 5 chances. Catches help, drops hurt and small samples are adjusted towards the server catch rate.
+**All-rounder** needs 60 balls faced and 60 bowled in any role. Batting and bowling ratings carry equal weight.
+
 **-stats → Match impact** shows the latest contributions. **Career progression** graphs your rating and rank. **Hall of fame** shows cap honours and personal bests.`
     },
     records: {
         label: "Stats and history", emoji: "📊",
-        text: `\`-stats\` \`-stats @player\`  choose a stats category and filter by all, ranked or practice
-**Server rankings** shows separate season and career standings. See **-help ranking** for scoring.
+        text: `\`-stats\` \`-stats @player\`  browse 15 portrait cards and filter by all, ranked or practice
+**Server rankings** shows all five all-time ranks and career totals. See **-help ranking** for scoring.
 **Batting analysis** and **Bowling analysis** show completed picks, wickets by number and opponent matchups. **Head-to-head** lists your most frequent human opponents.
 **Clutch & recovery** covers tracked 11v11 T20s.
-\`-lb\`  leaderboards, for example \`-lb wickets\`
+\`-lb\`  opens MVP. Choose a section, then a leaderboard. Try **-lb wickets**, **-lb potm** or **-lb overall**.
+MVP gives 1 point per run, 20 per wicket and 10 per catch.
 \`-history\`  recent matches and their scorecards
 \`-rematch\`  same teams again
 \`-raw\`  every player's stats, with a CSV file
