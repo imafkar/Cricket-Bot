@@ -35,7 +35,7 @@ async function classic() {
 }
 async function startPair() {
     const {w,l} = await classic();
-    await w.say("10","-start");
+    await w.start("10");
     await until(()=>l.match?.ball);
     flow.clearTimers(l);
     const inn = engine.cur(l.match);
@@ -67,7 +67,7 @@ async function toss(w) {
         }
         return l.quick ? l.match : t?.decision;
     });
-    if (!l.quick) await w.say(l.hostId,"-start");
+    if (!l.quick) await w.start(l.hostId);
     await until(()=>l.match?.ball);
 }
 async function playDuel(w, tie=false) {
@@ -84,7 +84,7 @@ async function playDuel(w, tie=false) {
         assert.ok(inn.balls<=6);
     }
     assert.equal(l.match.status,"DONE");
-    await until(()=>w.channel.last()?.components?.some(r=>r.components.some(c=>c.label==="Scorecards")) ||
+    await until(()=>w.channel.last()?.components?.some(r=>r.components.some(c=>c.label==="Score")) ||
         w.channel.all.some(p=>p.embeds?.[0]?.author?.name?.includes("FULL TIME")));
     assert.deepEqual(w.channel.problems,[]);
     return l;
@@ -118,7 +118,7 @@ test("one captain already selected openers, restart waits for the other", async(
     const {w,l}=await classic();
     const prior=config.OPENERS_CHOICE_MS; config.OPENERS_CHOICE_MS=10000;
     try {
-        await w.say("10","-start");
+        await w.start("10");
         const inn=engine.cur(l.match), pair=inn.order.slice(0,2).reverse();
         const id=l.match.choice.id;
         await w.press("10","ch:"+id+":openers",{values:pair});
@@ -261,7 +261,7 @@ test("target chases and standalone Super Overs complete as practice games",async
 test("team plans control strike and rotation, captain transfers mid-match",async()=>{
     const {w,l}=await classic();
     await w.say("10","-order 3 1 4 2"); await w.say("20","-rotation 7 8");
-    await w.say("10","-start");
+    await w.start("10");
     const inn=engine.cur(l.match);
     assert.equal(inn.striker,l.teamA[2].id); assert.equal(inn.nonStriker,"10");
     assert.equal(inn.bowler,l.teamB[2].id);
@@ -298,7 +298,7 @@ test("22 bots have distinct names and keep their aliases and identities on remat
     await w.say("123","-so 1");
     await w.say("123","-toss");
     await until(()=>lobby.toss?.decision);
-    await w.say("123","-start");
+    await w.start("123");
     await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="result.png"),10000);
     await w.say("123","-rematch");
     assert.deepEqual(allPlayers(w.lobby()).map(p=>p.name),names);
@@ -320,6 +320,23 @@ test("bowling pages omit dot counts even for older saved games",()=>{
         check(old);
         assert.doesNotMatch(old.files[0].description,/dots/);
     }
+});
+test("scorecard groups sides when B bats first and both names share initials",()=>{
+    const s=views.summarise(simulate(11,20));
+    if (s.innings[0].batting==="A") s.innings.reverse();
+    s.teams={A:"River Riders",B:"Royal Rangers"};
+    delete s.codes;
+    const rows=()=>normal(views.scorecard(s,"b1","123",false)).components.map(r=>r.components);
+    const full=rows();
+    assert.deepEqual(full.map(r=>r.map(b=>b.label)),[
+        ["RR batting","RR bowling"],["RRA batting","RRA bowling"],["Analysis","Player stats"]
+    ]);
+    assert.deepEqual(full.slice(0,2).map(r=>r.map(b=>b.custom_id)),[
+        ["sc:123:2","sc:123:b1"],["sc:123:1","sc:123:b2"]
+    ]);
+    assert.equal(full[0][1].disabled,true);
+    s.innings.pop();
+    assert.deepEqual(rows().slice(0,2).map(r=>r.map(b=>b.label)),[["RR bowling"],["RRA batting"]]);
 });
 test("scorecard fallback distinguishes player totals, analysis and innings",()=>{
     const s=views.summarise(simulate(11,20)), orig={...render};

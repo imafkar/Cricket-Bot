@@ -60,7 +60,7 @@ const handlers = {
     show: async ({ lobby }) => setup.refresh(lobby, { repost: true }),
     overs: async ({ message, user, lobby, command, args }) => settle(message, actions.setOvers(lobby, user, readOvers(command, args))),
     toss: async ({ message, user, lobby }) => { const r = await actions.toss(lobby, user); if (r.error) await notice(message, r.error); },
-    start: async ({ message, user, lobby }) => { const r = await actions.start(lobby, user); if (r?.error) await notice(message, r.error); },
+    start: async ({ message, user, lobby }) => { const r=actions.startError(lobby,user); if(r)return notice(message,r.error); return send(message,require("./preparation").confirmation(lobby)); },
     difficulty: async ({ message, user, lobby, args }) => settle(message, actions.setDifficulty(lobby, user, args[0]?.toLowerCase())),
     fill: async ({ message, user, lobby, args }) => {
         const n = Number(args[0] ?? 0);
@@ -184,7 +184,7 @@ const handlers = {
             }
             swaps.push(...result.swaps);
         }
-        lobby.plans = {};
+        for(const side of ["A","B"])require("../systems/preparation").reconcile(lobby,side);
         await setup.refresh(lobby);
         const show = r => `${ROLE_INFO[r].emoji} **${ROLE_INFO[r].name}**`;
         return send(message, targets.map(t => {

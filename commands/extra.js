@@ -61,9 +61,10 @@ async function plan({ user,lobby,message,args,command }) {
             return fail("Include each teammate once. The first player takes strike.");
         if (command === "rotation" && (!picks.every(engine.canBowl) || picks.length < 2 || picks.length > config.MAX_OVERS ||
             picks.some((p,i) => p === picks[(i+1)%picks.length]))) return fail("Choose a repeating sequence of 2–20 eligible bowlers. Adjacent overs need different bowlers, including the wrap.");
+        if(command==="rotation")for(const key of require("../systems/preparation").phases)delete own[key];
         own[command] = picks.map(p => p.id);
     }
-    store.save(lobby);
+    require("../systems/setup").refresh(lobby);
     return send(message, "👑 " + (command === "rotation" ? "Bowling rotation" : "Batting order") + " · " +
         (own[command]?.map(id=>views.name(lobby,id)).join(" → ") || "automatic"));
 }

@@ -238,8 +238,8 @@ function lobbyImage({mode, teams, overs, toss, status}) {
     arena.slant(p,"VS",437,155,{...middle,size:47});
     p.box(0,bottom,W,77,"#142650",0);
     p.box(0,bottom,W,2,INK.line,0);
-    p.label("OVERS",20,bottom+48,{size:30});
-    headline(p,overs || "–",114,bottom+52,41,66);
+    // Discord mobile overlays its ALT badge on the lower left.
+    headline(p,(overs || "–")+" OV",112,bottom+52,36,78);
     p.box(197,bottom+16,2,44,INK.line,0);
     p.label("TOSS",219,bottom+48,{size:30});
     headline(p,toss,294,bottom+50,35,277);
@@ -307,8 +307,9 @@ function liveImage(b, inn) {
     shade.addColorStop(.87,"#06132c"); shade.addColorStop(1,"#06132c00");
     p.box(0,0,265,140,shade,0);
     type(b.catching ? "CATCH" : "RUN-RATE",122,54,42,212,center);
-    if (b.catching) p.player(b.catching,122,119,{...center,isBot:b.catchingBot,font:"MW Score",size:45,min:32,max:214});
-    else type(b.rate || "–",122,119,70,214,center);
+    const inset=!b.wide&&!b.need;
+    if (b.catching) p.player(b.catching,inset?166:122,119,{...center,isBot:b.catchingBot,font:"MW Score",size:45,min:28,max:inset?140:214});
+    else type(b.rate || "–",inset?172:122,119,64,inset?130:214,center);
     p.box(244,19,3,102,"#ffffff70",0);
     ink = bowl.ink;
     const bowler = b.rows.at(-1);
@@ -479,7 +480,7 @@ function resultImage(summary, { chart = false } = {}) {
         y+=78;
     }
     p.box(0,y,W,80,arena.gradient(g,0,0,W,0,"#0c1c41","#1547a8","#0c1c41"),0);
-    headline(p,(summary.result || "Match in progress").toUpperCase(),W/2,y+54,45,W-32,middle);
+    headline(p,(summary.result || "Match in progress").toUpperCase(),chart?W/2:W/2+50,y+54,45,chart?W-32:W-144,middle);
     if (!chart) return p.done();
     // Runs over time, one line per team
     p.box(PAD, cy, INNER, ch, INK.panel);
@@ -562,8 +563,8 @@ function chartBars(p,bars,side,x,y,w,h) {
 function inningsFooter(p,inn,y,code) {
     p.box(0,y,W,83,"#050a1d",0);
     p.box(0,y,W,3,highlight(inn.batting),0);
-    p.label("OVERS  "+f.overs(inn.balls),20,y+54,{size:37,color:INK.text});
-    p.label("RUN RATE  "+f.economy(inn.score,inn.balls),234,y+54,{size:36,color:INK.text});
+    p.label("OV  "+f.overs(inn.balls),118,y+54,{size:36,max:126,color:INK.text});
+    p.label("RUN RATE  "+f.economy(inn.score,inn.balls),269,y+54,{size:36,color:INK.text});
     p.label(code || "TOTAL",554,y+53,{size:33,max:105});
     headline(p,inn.score+"-"+inn.wickets,W-19,y+63,66,192,{...right,color:highlight(inn.batting)});
 }
@@ -793,8 +794,9 @@ async function potmImage(summary, avatar = null) {
         p.box(0,y,W,rowH,arena.gradient(g,0,y,0,y+rowH,"#14264b","#070f26"),0);
         p.box(0,y,W,2,"#52709a",0);
         stats.forEach(([label,value],j)=>{
-            const width=W/stats.length, cx=(j+.5)*width;
-            if(j) p.box(j*width,y+22,2,rowH-44,"#56709a",0);
+            const left=i===rows.length-1?108:0;
+            const width=(W-left)/stats.length, cx=left+(j+.5)*width;
+            if(j) p.box(left+j*width,y+22,2,rowH-44,"#56709a",0);
             p.label(label,cx,y+42,{...middle,size:33,color:"#d1e1ff"});
             headline(p,value,cx,y+rowH-20,rowH-57,width-26,{...middle,color:j?INK.text:"#ffdc70"});
         });

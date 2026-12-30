@@ -5,7 +5,7 @@ const { REST, Routes, MessagePayload, MessageFlags } = require("discord.js");
 
 const rest = new REST({ version: "10", globalRequestsPerSecond: Infinity, timeout: 8000, retries: 1 });
 const TOKEN_MS = 14 * 60 * 1000;    // Discord allows 15 minutes
-const RECEIPT_MS = 2200;
+const RECEIPT_MS = 1800;
 const taps = new Map();             // card message id -> { i, ack, at }, oldest first
 
 // These mean the card itself was refused, so the caller has to change what it sends.
@@ -44,11 +44,29 @@ async function edit(id, payload) {
     }
 }
 
+const receipts=new Map();
+
 /** A private note that tidies itself away, so it doesn't cover the next set of buttons. */
 async function receipt(i, content) {
     if (!i.token) return i.followUp({ content, flags: MessageFlags.Ephemeral });
-    const note = await rest.post(Routes.webhook(i.applicationId, i.token), { body: { content, flags: MessageFlags.Ephemeral }, auth: false });
-    setTimeout(() => rest.delete(Routes.webhookMessage(i.applicationId, i.token, note.id), { auth: false }).catch(() => {}), RECEIPT_MS).unref();
+    const key=i.channelId+"/"+i.user.id;
+    const prior=receipts.get(key);
+    const current={};
+    receipts.set(key,current);
+    if(prior?.remove)prior.remove();
+    try{
+        const note=await rest.post(Routes.webhook(i.applicationId,i.token),{body:{content,flags:MessageFlags.Ephemeral},auth:false});
+        current.remove=()=>{
+            clearTimeout(current.timer);
+            if(receipts.get(key)===current)receipts.delete(key);
+            return rest.delete(Routes.webhookMessage(i.applicationId,i.token,note.id),{auth:false}).catch(()=>{});
+        };
+        if(receipts.get(key)!==current)return current.remove();
+        current.timer=setTimeout(current.remove,content.startsWith("🔒")?RECEIPT_MS:4800).unref();
+    }catch(error){
+        if(receipts.get(key)===current)receipts.delete(key);
+        throw error;
+    }
 }
 
 const has = id => taps.has(id);

@@ -97,7 +97,14 @@ function world(id = `chan${++seq}`) {
             mentions: { members: { has: id => text.includes("<@"+id+">") }, users: { get: id => text.includes("<@"+id+">") ? account(id) : undefined, first: () => (mention ? account(mention) : undefined) } }, client: { ws: { ping: 20 } }, react: async () => {}
         }, text.replace(/^-/, ""));
     };
-    w.press = async (uid, customId, { values, message, admin } = {}) => {
+    w.start=async uid=>{
+        const {replies}=await w.press(uid,"lb:start");
+        const prompt=replies[0];
+        assert.equal(prompt?.embeds?.[0]?.title,"Confirm match",JSON.stringify(prompt));
+        assert.equal(w.lobby().started,false);
+        return w.press(uid,prompt.components[0].components[0].custom_id,{message:prompt});
+    };
+    w.press = async (uid, customId, { values, message, admin, fields } = {}) => {
         if (!customId.includes("~") && /^(lb|ts|pk|ch|mt|np|rm|so)(:|$)/.test(customId)) {
             const l = ["rm","so"].includes(customId) ? store.finished.get(id) : w.lobby();
             if (l) customId += "~" + l.id + (customId.startsWith("ts:") ? "-" + l.toss?.uid :
@@ -107,7 +114,12 @@ function world(id = `chan${++seq}`) {
         const i = {
             customId, values, channelId: id, guildId: "guild", guild: { ownerId: "owner" }, message: message || { embeds: [] },
             user: account(uid), member: member(uid, null, admin), replied: false, deferred: false,
-            isButton: () => !values, isStringSelectMenu: () => Boolean(values),
+            showModal:async m=>{out.modal=m.toJSON()},
+            fields:{getTextInputValue:key=>fields[key]},
+            users:new Map((values||[]).map(id=>[id,account(id)])),
+            members:new Map((values||[]).map(id=>[id,member(id)])),
+            isModalSubmit:()=>!!fields,
+            isButton: () => !values&&!fields, isStringSelectMenu: () => Boolean(values),
             reply: async p => { const n = normal(p); check(n); assert.equal(p.flags, MessageFlags.Ephemeral); i.replied = true; out.replies.push(n); },
             followUp: async p => { out.replies.push(normal(p)); },
             update: async p => { const n = normal(p); check(n, { editing: true }); i.replied = true; out.updated = n; },

@@ -1,6 +1,6 @@
 // Everything players see. Each function turns state into a Discord message payload.
 const {
-    ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, AttachmentBuilder
+    ActionRowBuilder, UserSelectMenuBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, AttachmentBuilder
 } = require("discord.js");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -56,20 +56,23 @@ function lobbyCard(lobby, images = true) {
     }));
     const duel = lobby.mode === "duel";
     const uneven = !duel && lobby.teamA.length !== lobby.teamB.length;
-    const full = teams.every(t=>t.players.length===(duel?1:config.MAX_TEAM));
+    const full = teams.every(t=>t.players.length===(duel?1:lobby.teamSize||config.MAX_TEAM));
     const joinable = !full || allPlayers(lobby).some(p=>p.filler);
     const status = lobby.started ? "IN PLAY" : ready.all ? "READY" : ready.teams && lobby.toss ? "TOSS" : joinable && !lobby.quick ? "OPEN" : "FULL";
     const toss = ready.toss ? codes[lobby.toss.winner]+" CHOSE TO "+lobby.toss.decision : lobby.toss ? "IN PROGRESS" : "PENDING";
     const next = lobby.started ? "Match in progress" : lobby.toss && !ready.toss ? "Waiting for the toss decision"
         : uneven && Math.max(lobby.teamA.length,lobby.teamB.length) >= config.MIN_TEAM ? "Balance the teams to continue"
-        : !ready.teams ? duel ? "Join to challenge the host" : "Join a side or fill with bots"
-        : !ready.overs ? "Host, choose the overs"
+        : ready.teams && !ready.sized ? "Fill both squads to "+lobby.teamSize+" players"
+        : !ready.teams ? duel ? "Join to challenge the host" : "Join or fill both squads"
+        : !ready.overs ? "Choose overs in Settings"
         : !ready.toss ? "Host or captain, toss the coin"
         : lobby.quick ? "Starting match" : "Ready to start";
     const mode = lobby.mode || "classic";
     return withImage(images && draw("lobbyImage",[{mode,teams,overs:lobby.overs,toss,status}],lobby), image => {
-        const description = "Hosted by <@"+lobby.hostId+">"+(lobby.started?"":"  ·  Closes "+f.relative(lobby.expiresAt))
-            + (!ready.teams && !duel && !lobby.started ? "\nBoth sides need equal teams of "+config.MIN_TEAM+"–"+config.MAX_TEAM+" players. Join or use **Fill with bots**." : "");
+        const marks=["A","B"].filter(s=>require("../systems/preparation").ready(lobby,s));
+        const description = "Host <@"+lobby.hostId+">"+(lobby.started?"":" · Closes "+f.relative(lobby.expiresAt))
+            +(lobby.teamSize&&!lobby.started?"\nTarget · "+lobby.teamSize+"v"+lobby.teamSize:"")
+            +(marks.length?"\n✓ Ready · "+marks.map(s=>codes[s]).join(" · "):"");
         const e=embed(next,description,lobby.started ? C.muted : C.brand);
         const payload={content:"",embeds:[e],components:[],attachments:[],files:[]};
         if(image) {
@@ -87,23 +90,16 @@ function lobbyCard(lobby, images = true) {
             e.addFields({name:"Match setup",value:"Overs **"+(lobby.overs || "not set")+"**  ·  Toss **"+toss+"**"});
         }
         if(lobby.started || lobby.quick) return payload;
-        const advance=ready.toss
-            ? button("lb:start",duel?"Start duel":"Start match",ButtonStyle.Success,{disabled:!ready.all})
-            : button("lb:toss","Toss",ButtonStyle.Primary,{emoji:"🪙",disabled:!ready.teams || !ready.overs || !!lobby.toss});
+        const start=button("lb:start",duel?"Start duel":"Start match",ButtonStyle.Success,{disabled:!ready.all,emoji:"▶️"});
+        const tossButton=button("lb:toss",ready.toss?"Toss complete":"Toss",ButtonStyle.Primary,
+            {emoji:ready.toss?"✅":"🪙",disabled:!ready.tossEligible||!ready.overs||!!lobby.toss});
         const join=button("lb:join",duel?"Join duel":"Join",ButtonStyle.Success,{emoji:"🏏",disabled:!joinable});
         const leave=button("lb:leave","Leave");
-        if (duel) {
-            payload.components=[row(join,leave,advance)];
-            return payload;
-        }
-        const overs = new StringSelectMenuBuilder().setCustomId("lb:overs")
-            .setPlaceholder(lobby.overs ? f.plural(lobby.overs,"over") : "Choose overs")
-            .addOptions(config.OVERS_CHOICES.map(n => ({ label:f.plural(n,"over"),value:String(n),default:n===lobby.overs })));
-        payload.components=[
-            row(join,button("lb:switch","Switch side"),leave),
-            row(overs),
-            row(button("lb:fill","Fill with bots",ButtonStyle.Secondary,{emoji:"🤖",disabled:full}),
-                button("lb:bots","Bots: "+lobby.difficulty),advance)
+        payload.components=duel?[row(join,leave,ready.toss?start:tossButton)]:[
+            row(join,button("lb:switch","Switch"),leave),
+            row(button("lb:captain","Captain",ButtonStyle.Secondary,{emoji:"👑"}),button("lb:settings","Settings",ButtonStyle.Secondary,{emoji:"⚙️"})),
+            row(button("lb:fill","Fill bots",ButtonStyle.Secondary,{emoji:"🤖",disabled:full}),tossButton),
+            row(start)
         ];
         return payload;
     });
@@ -113,7 +109,7 @@ function lobbyCard(lobby, images = true) {
 // TOSS
 // ------------------------------------
 
-const COIN = path.join(__dirname, "..", "assets", "gifs", "toss.gif");
+const coin = side => path.join(__dirname,"..","assets","gifs","mw-"+side.toLowerCase()+".gif");
 
 function tossCard(lobby) {
     const { stage, callerTeam, call, result, winner, decision } = lobby.toss;
@@ -132,11 +128,11 @@ function tossCard(lobby) {
     e.setColor(sideColor(winner));
     const side = result === "HEADS" ? "Heads" : "Tails";
     e.setTitle(`🪙 It's ${side}!`).setImage("attachment://toss.gif");
-    const image = { files: [new AttachmentBuilder(COIN, { name: "toss.gif", description: "A coin being tossed" })], attachments: [] };
+    const image = { files: [new AttachmentBuilder(coin(side), { name: "toss.gif", description: "A coin being tossed" })], attachments: [] };
     const called = `${f.safe(caller.name)} called ${call === "HEADS" ? "heads" : "tails"}.`;
 
     if (stage === "DECIDE") {
-        e.setDescription(`${called}\n**${f.safe(teamName(lobby, winner), 30)}** win the toss. ${tag(captain)}, bat or bowl first?`);
+        e.setDescription("**"+f.safe(teamName(lobby,winner),30)+"** won · "+tag(captain)+", choose your innings.");
         return {
             content: captain.isBot ? "" : `<@${captain.id}>`, embeds: [e], ...image,
             components: captain.isBot ? [] : [row(
@@ -145,11 +141,9 @@ function tossCard(lobby) {
             )]
         };
     }
-    e.setDescription(`${called}\n**${f.safe(teamName(lobby, winner), 30)}** won the toss and chose to **${decision === "BAT" ? "bat" : "bowl"} first**.`);
-    return {
-        content: "", embeds: [e], ...image,
-        components: lobby.started || lobby.quick ? [] : [row(button("lb:start", "Start match", ButtonStyle.Success, { emoji: "▶️" }))]
-    };
+    e.setImage(null).setTitle("🪙 "+side+" · "+f.safe(teamName(lobby,winner),30)+" won")
+        .setDescription(called+" "+f.safe(teamName(lobby,winner),30)+" chose to "+decision.toLowerCase()+" first.").setFooter(null);
+    return {content:"",embeds:[e],attachments:[],files:[],components:[]};
 }
 
 // ------------------------------------
@@ -224,7 +218,8 @@ function liveCard(lobby, images = true) {
     const payload = { content, embeds: [e], components, attachments: [] };
     return withImage(images && draw("liveImage",[b,inn],inn), image => {
         if (image) {
-            e.setDescription(status).setImage("attachment://live.png");
+            // Keep the score visible while the client fetches the updated strip.
+            e.setDescription(status.replace(/^### ([^\n]+)/,(_,line)=>"### "+line+" · "+b.code+" "+b.score)).setImage("attachment://live.png");
             payload.files = [png(image, "live.png", boardAlt(b))];
         } else {
             e.setTitle(`${b.code} vs ${b.opponentCode}  ·  ${f.safe(b.team, 30)}  ${b.score}  (${b.overs}/${b.of})`);
@@ -246,7 +241,7 @@ function turn(lobby) {
     const say = (heading, ...lines) => [`### ${heading}`, ...lines].filter(Boolean).join("\n");
     const state = (id, picked) => `${picked ? "✅" : "⏳"} **${name(lobby, id)}**`;
     const note = inn.note ? `⌛ ${f.clip(inn.note, 500)}` : null;
-    const score = button("mt:score", "Scorecard", ButtonStyle.Secondary, { emoji: "📋" });
+    const score = button("mt:score", "Score", ButtonStyle.Secondary, { emoji: "📋" });
 
     if (match.status === "PAUSED") return {
         content: "", components: [row(button("mt:resume", "Resume match", ButtonStyle.Success, { emoji: "▶️" }), score)],
@@ -257,11 +252,11 @@ function turn(lobby) {
     if (match.choice) return choiceTurn(lobby, score, note);
 
     const tools = inn.solo ? [score] : [button("mt:captain", "Captain", ButtonStyle.Secondary, { emoji: "👑" }), score];
-    tools.push(button("mt:picks",ball?.phase==="CATCH"?"Catch info":"My options"));
+    if(ball?.phase==="CATCH")tools.push(button("mt:history","History"));
     // The number buttons keep their place between balls, so nothing jumps around under your thumb.
     const pad = (key, disabled) => {
-        const n = i => button(`pk:${key}:${i}`, String(i), ButtonStyle.Primary, { disabled });
-        return [row(...[0, 1, 2, 3, 4].map(n)), row(n(5), n(6), ...tools)];
+        const n = i => button(`pk:${key}:${i}`, String(i), i ? ButtonStyle.Primary : ButtonStyle.Secondary, { disabled });
+        return [row(n(0), ...tools),row(n(1),n(2),n(3)),row(n(4),n(5),n(6))];
     };
     if (match.nextAt && !ball) {
         const seconds = Math.max(1, Math.ceil((match.nextAt - Date.now()) / 1000));
@@ -272,7 +267,7 @@ function turn(lobby) {
     const waiting = ball.deadline && !ball.locked;
     if (ball.phase === "CATCH") return {
         content: people([inn.striker, ball.fielderId]),
-        status: say(waiting ? "🧤 Catch! Pick 1 to "+(ball.options||3)+" · Catch info for history" : "🧤 Catch!",
+        status: say(waiting ? "🧤 Catch! Pick 1 to "+(ball.options||3)+" · Fielder history" : "🧤 Catch!",
             `${state(inn.striker, ball.cBat !== null)}  ${state(ball.fielderId, ball.cField !== null)}`,
             `-# Same number = out${waiting ? `  ·  closes ${f.relative(ball.deadline)}` : ""}`),
         components: [...(waiting ? [row(...[1, 2, 3].slice(0,ball.options||3).map(n => button(`pk:${ball.id}C:${n}`, String(n), ButtonStyle.Success)))] : []), row(...tools)]
@@ -307,7 +302,7 @@ function choiceTurn(lobby, score, note) {
         };
         const menu = new StringSelectMenuBuilder().setCustomId(`ch:${choice.id}:${t.kind}`)
             .setPlaceholder(CHOICES[t.kind].placeholder)
-            .addOptions(t.options.slice(0, 24).map(id => ({ label: f.clip(findPlayer(lobby, id).name, 90), value: id, description: describe(id) })));
+            .addOptions([...t.options].sort((a,b)=>t.kind==="bowler"?Number(b===auto)-Number(a===auto):0).slice(0,24).map(id => ({ label: (t.kind==="bowler"&&id===auto?"⭐ ":"")+(findPlayer(lobby,id).isBot?"◆ ":"")+f.clip(findPlayer(lobby, id).name, 90), value: id, description: describe(id) })));
         // Discord needs one answer from "auto", but exactly two for openers.
         if (t.kind === "openers") menu.setMinValues(2).setMaxValues(2);
         else menu.addOptions({ label: "Choose for me", value: "auto", description: f.clip(`That would be ${findPlayer(lobby, auto).name}`, 90), emoji: "🎲" });
@@ -425,14 +420,35 @@ function inningsCard(summary, index, images = true) {
     }));
 }
 
-function breakCard(lobby, images = true) {
-    const match = lobby.match, second = match.innings[1];
-    const title = `${f.safe(teamName(lobby, second.batting), 30)} need ${match.target} from ${f.plural(match.maxOvers, "over")}`;
-    return withImage(inningsCard(summarise(lobby), 0, images), ({ embeds, files }) => ({
-        embeds: files ? [embeds[0].setTitle(title), embeds[1]] : [embed(title, null, sideColor(second.batting)), ...embeds],
-        ...(files && { files }), components: [row(button("sc:live:1", "Scorecard", ButtonStyle.Secondary, { emoji: "📋" }))]
-    }));
+function inningsPanel(lobby,index,page="bat",images=true){
+    const summary=summarise(lobby),inn=summary.innings[index];
+    const title=index===0 && lobby.match.innings[1] && lobby.match.target
+        ? safeTitle(lobby,lobby.match.innings[1].batting)
+        : "Innings "+(index+1)+" · "+f.safe(summary.teams[inn.batting],30);
+    const controls=[row(...[["bat","Batting"],["bowl","Bowling"],["analysis","Analysis"]].map(([id,label])=>
+        button("innings:"+lobby.id+":"+index+":"+id,label,id===page?ButtonStyle.Primary:ButtonStyle.Secondary,{disabled:id===page})))];
+    const bowling=page==="bowl",analysis=page==="analysis";
+    const method=analysis?"resultImage":bowling?"bowlingImage":"inningsImage";
+    const args=analysis?[summary,{chart:true}]:[summary,index];
+    return withImage(images&&draw(method,args),image=>{
+        const base={components:controls,attachments:[],files:[]};
+        if(!image){
+            const fallback=analysis?textPage(summary,index,"sum"):textScorecard(summary,index);
+            if(!analysis){
+                base.components=[row(button("innings:"+lobby.id+":"+index+":analysis","Analysis"))];
+            }
+            return {...base,embeds:[embed(title),...fallback.embeds]};
+        }
+        const filename=analysis?"analysis.png":bowling?"bowling.png":"innings.png";
+        const alt=bowling?bowlingAlt(summary,index):inningsAlt(summary,index);
+        return {...base,embeds:[embed(title,null,sideColor(bowling?inn.bowling:inn.batting)).setImage("attachment://"+filename)],
+            files:[png(image,filename,alt)]};
+    });
 }
+function safeTitle(lobby,side){
+    return f.safe(teamName(lobby,side),30)+" need "+lobby.match.target+" from "+f.plural(lobby.match.maxOvers,"over");
+}
+function breakCard(lobby,images=true){return inningsPanel(lobby,0,"bat",images)}
 
 const potmLine = (lobby, { id, stats: st }) => {
     const batted = lobby.match.innings.some(i => i.batted.includes(id));
@@ -463,11 +479,11 @@ async function resultCard(lobby, summary, { matchId, avatar = null, images = tru
 
     const buttons = [
         ...(!lobby.cupId ? [button("rm", "Rematch", ButtonStyle.Success, { emoji: "🔁" })] : []),
-        button(`sc:${key}:1`, "Scorecards", ButtonStyle.Secondary, { emoji: "📋" }),
-        button(`sc:${key}:stats`, "Player stats", ButtonStyle.Secondary, { emoji: "📊" })
+        button(`sc:${key}:1`, "Score", ButtonStyle.Secondary),
+        button(`sc:${key}:stats`, "Stats", ButtonStyle.Secondary)
     ];
-    if (winner === "T" && !match.result.forfeit && !lobby.cupId) buttons.unshift(button("so", "Super Over", ButtonStyle.Danger, { emoji: "⚡" }));
-    return { content: potm && !findPlayer(lobby, potm.id).isBot ? `⭐ <@${potm.id}>` : "", embeds, files, components: [row(...buttons)] };
+    const decider=winner==="T" && !match.result.forfeit && !lobby.cupId;
+    return { content: potm && !findPlayer(lobby, potm.id).isBot ? `⭐ <@${potm.id}>` : "", embeds, files, components: [...(decider?[row(button("so","Super Over",ButtonStyle.Danger,{emoji:"⚡"}))]:[]),row(...buttons)] };
 }
 
 // ------------------------------------
@@ -504,14 +520,21 @@ function scorecard(summary, page, key, images = true) {
     page = String(page);
     if (key === "live" && summary.uid) key = "live-" + summary.uid;
     const codes = summary.codes || teamCodes({teamAName:summary.teams.A, teamBName:summary.teams.B});
-    const inningsPages = summary.innings.flatMap((inn,i) => [
-        [String(i+1), codes[inn.batting]+" batting"], ["b"+(i+1), codes[inn.bowling]+" bowling"]
-    ]);
+    // Group by side while preserving the innings number in each page ID.
+    const teamRows = ["A","B"].map(side => {
+        const bat = summary.innings.findIndex(inn => inn.batting === side);
+        const bowl = summary.innings.findIndex(inn => inn.bowling === side);
+        const links = [];
+        if (bat >= 0) links.push([String(bat+1), codes[side]+" batting"]);
+        if (bowl >= 0) links.push(["b"+(bowl+1), codes[side]+" bowling"]);
+        return links;
+    }).filter(links => links.length);
     const pages = [
         ["sum", "Analysis"], ["stats", "Player stats"], ...(summary.deciders?.length ? [["so", "Super Over"]] : [])
     ];
-    if (![...inningsPages,...pages].some(([id]) => id === page)) page = "1";
-    const components = [inningsPages,pages].map(group => row(...group.map(([id, label]) =>
+    const groups = [...teamRows, pages];
+    if (!groups.flat().some(([id]) => id === page)) page = "1";
+    const components = groups.map(group => row(...group.map(([id, label]) =>
         button(`sc:${key}:${id}`, label, id === page ? ButtonStyle.Primary : ButtonStyle.Secondary, { disabled: id === page }))));
     if (page === "so") summary = summary.deciders.at(-1);
     const index = page.endsWith("2") ? 1 : 0;
@@ -594,7 +617,7 @@ function textScorecard(summary, index) {
 // CAPTAIN PANEL
 // ------------------------------------
 
-function captainPanel(lobby, userId) {
+function captainPanel(lobby, userId, outgoing) {
     const inn = engine.cur(lobby.match);
     const components = [], lines = [];
     const add = (kind, ids, chosen, describe, heading) => {
@@ -615,6 +638,14 @@ function captainPanel(lobby, userId) {
             return `${role(id)} · ${rules.remaining(inn,id)} balls left · ${st.wickets}-${st.runsConceded} (${f.overs(st.ballsBowled)})`;
         }, "Next bowler");
     }
+    const side=captainOf(lobby,inn.batting)===userId?inn.batting:inn.bowling;
+    if(!lobby.match.superOver&&!inn.solo){
+        const humans=teamOf(lobby,side).filter(p=>!p.isBot);
+        if(humans.length)components.push(row(new StringSelectMenuBuilder().setCustomId("np:subout")
+            .setPlaceholder("Substitute · outgoing player").addOptions(humans.map(p=>({label:p.name,value:p.id,default:p.id===outgoing})))));
+        if(outgoing)components.push(row(new UserSelectMenuBuilder().setCustomId("np:subin:"+outgoing).setPlaceholder("Invite a human replacement")));
+    }
+    components.push(row(button("np:break","60s break")));
     return { embeds: [embed("👑 Captain's call", lines.join("\n"))], components };
 }
 
@@ -745,6 +776,6 @@ function scoped(lobby, payload) {
 module.exports = {
     embed, row, button, tag, name,
     lobbyCard: (l,images) => scoped(l, lobbyCard(l,images)), tossCard: l => scoped(l, tossCard(l)), matchCard: liveCard, overCard, wicketCard, milestoneCard, noteCard,
-    startCard, inningsCard, breakCard: (l,images) => scoped(l, breakCard(l,images)), resultCard: async (l,...args) => scoped(l, await resultCard(l,...args)),
-    summarise, scorecard, captainPanel: (l,u) => scoped(l,captainPanel(l,u)), statsCard, leaderboardCard, historyCard
+    startCard, inningsCard, breakCard, inningsPanel, resultCard: async (l,...args) => scoped(l, await resultCard(l,...args)),
+    summarise, scorecard, captainPanel: (l,u,out) => scoped(l,captainPanel(l,u,out)), statsCard, leaderboardCard, historyCard
 };

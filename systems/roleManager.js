@@ -47,22 +47,12 @@ function autoAssignRoles(team) {
         }
     }
 
-    // If manual roles exceed the new team limits,
-    // reset manual assignments and rebuild the roles.
-    const invalid = ROLE_ORDER.some(
-        role => counts[role] > quotas[role]
-    );
-
-    if (invalid) {
-        for (const player of team) {
-            player.manualRole = false;
-            player.role = null;
+    // Release only surplus assignments when the squad shrinks.
+    for(const player of [...team].reverse()){
+        if(player.manualRole && counts[player.role]>quotas[player.role]){
+            counts[player.role]--;
+            player.manualRole=false;
         }
-
-        counts.bat = 0;
-        counts.wk = 0;
-        counts.alr = 0;
-        counts.bowl = 0;
     }
 
     const remaining = {};

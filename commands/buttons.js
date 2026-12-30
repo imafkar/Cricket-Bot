@@ -48,6 +48,7 @@ async function slowly(i, work) {
 }
 
 const groups = {
+    prep: (i,args,ctx)=>require("./preparation").handle(i,args,ctx),
     sub: (i,args,ctx)=>require("./team").respond(i,args,ctx),
     async lb(i, [action], { lobby, user }) {
         if (!lobby) return whisper(i, NO_GAME);
@@ -60,7 +61,7 @@ const groups = {
             case "overs": return answer(i, actions.setOvers(lobby, user, Number(i.values[0])));
             case "bots": return answer(i, actions.setDifficulty(lobby, user));
             case "toss": return slowly(i, () => actions.toss(lobby, user));
-            case "start": return slowly(i, () => actions.start(lobby, user));
+            case "settings": case "captain": case "start": return require("./preparation").open(i,lobby,user,action);
         }
     },
     async ts(i, [choice], { lobby, user }) {
@@ -78,7 +79,13 @@ const groups = {
         const ball = lobby.match?.ball;
         if (ball && key !== `${ball.id}${ball.phase[0]}`) return i.deferUpdate();
         const result = flow.submit(lobby, user.id, Number(n));
-        if (result.error) return whisper(i, result.error);
+        if (result.error) {
+            const info=flow.options(lobby,user.id);
+            const detail=info && result.error.startsWith("Pick a number")?info.text.replace(/^Pick [^\n]+/,result.error):result.error;
+            if(!i.token)return whisper(i,detail);
+            await i.deferUpdate();
+            return taps.receipt(i,detail);
+        }
         const stillWaiting = ball === lobby.match.ball && !ball.locked && key.endsWith(ball.phase[0]);
         // Straight after submit, before its card update runs, so that update can use this tap.
         if(i.message?.flags?.has?.(MessageFlags.Ephemeral))return i.update({content:"Locked · "+n,components:[]});
@@ -94,14 +101,9 @@ const groups = {
     async mt(i, [action], { lobby, user }) {
         if (!lobby?.match) return whisper(i, NO_GAME);
         if(action==="ready")return require("./team").ready(lobby,user.id,txt=>whisper(i,txt));
-        if(action==="picks"){
+        if(action==="history"){
             const info=flow.options(lobby,user.id);
-            if(!info)return whisper(i,"Only the players choosing this turn can see their options.");
-            const b=lobby.match.ball;
-            const first=b.phase==="CATCH"?1:0;
-            const buttons=Array.from({length:first?info.range.max:7},(_,index)=>index+first).map(n=>
-                views.button("pk:"+b.id+b.phase[0]+":"+n+"~"+lobby.id,String(n),undefined,{disabled:n<info.range.min||n>info.range.max}));
-            return whisper(i,{content:info.text,components:[views.row(...buttons.slice(0,5)),...(buttons.length>5?[views.row(...buttons.slice(5))]:[])]});
+            return whisper(i,info?.slot==="cField"?info.text:"Only the selected fielder can check previous catch picks.");
         }
         if (action === "resume") return slowly(i, () => actions.resume(lobby, user));
         if (action === "score" || action === "analysis") {
@@ -115,7 +117,24 @@ const groups = {
             return whisper(i, views.captainPanel(lobby, user.id));
         }
     },
-    async np(i, [kind], { lobby, user }) {
+    async np(i, [kind,from], { lobby, user }) {
+        const side=lobby&&sideOf(lobby,user.id);
+        if(!side||captainOf(lobby,side)!==user.id)return whisper(i,"Only the current captain can do that.");
+        if(kind==="break"){
+            await i.deferUpdate();
+            const ok=await flow.reconnect(lobby,side);
+            return i.followUp({content:ok?"60-second break started.":"Break used or no open turn.",flags:MessageFlags.Ephemeral});
+        }
+        if(kind==="subout")return i.update(views.captainPanel(lobby,user.id,i.values[0]));
+        if(kind==="subin"){
+            const target=require("../systems/players").findPlayer(lobby,from);
+            const account=i.users?.get(i.values[0]);
+            if(!target||!account||!i.members?.has(account.id))return whisper(i,"Choose a human server member.");
+            return require("./team").invite(lobby,side,user,target,account,msg=>whisper(i,msg),async payload=>{
+                await i.update(views.captainPanel(lobby,user.id));
+                return i.followUp(payload);
+            });
+        }
         if (!lobby?.match) return whisper(i, NO_GAME);
         const result = actions.nominate(lobby, user, kind, i.values[0]);
         if (result.error) return whisper(i, result.error);
@@ -132,6 +151,11 @@ const groups = {
         // Turning a page updates the scorecard. Opening one from another card shows a private copy.
         const isScorecard = i.message.embeds?.[0]?.author?.name?.includes("SCORECARD");
         return isScorecard ? i.update({ attachments: [], files: [], ...payload }) : whisper(i, payload);
+    },
+    async innings(i,[id,index,page],{lobby}){
+        const source=[lobby,store.finished.get(i.channelId)].find(l=>l?.id===id&&l.guildId===i.guildId);
+        if(!source?.match?.innings[index])return whisper(i,"Open the saved scorecard with -history.");
+        return updateGraphic(i,images=>views.inningsPanel(source,Number(index),page,images));
     },
     rm: (i, _, { user }) => slowly(i, () => actions.rematch(i.channelId, user)),
     so: (i, _, { user }) => slowly(i, () => actions.superOver(i.channelId, user)),
@@ -172,12 +196,12 @@ const groups = {
 };
 
 async function handleInteraction(i) {
-    if (!i.isButton() && !i.isStringSelectMenu()) return;
+    if (!i.isButton() && !i.isStringSelectMenu() && !i.isModalSubmit?.() && !i.isUserSelectMenu?.()) return;
     const [raw, scope] = i.customId.split("~");
     const [group, ...rest] = raw.split(":");
     if (!Object.hasOwn(groups, group)) return;
     try {
-        if (["lb","ts","pk","ch","mt","np","rm","so","sub"].includes(group)) {
+        if (["prep","lb","ts","pk","ch","mt","np","rm","so","sub"].includes(group)) {
             const l = (["rm","so"].includes(group) ? store.finished : store.lobbies).get(i.channelId);
             const suffix = group === "ts" ? "-" + l?.toss?.uid : group === "np" && l?.match ? "-" + engine.cur(l.match).number : "";
             if (!l || scope !== l.id + suffix || l.guildId !== i.guildId) return whisper(i, "This control has expired. Use the latest card.");

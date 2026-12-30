@@ -10,14 +10,14 @@ const PAGES = {
 \`-quick 5 6\`  5 overs, 6 players a side
 
 **With friends**
-\`-c\`  open a lobby, then use its buttons to join, add bots, set overs, toss and start
+\`-c\`  open a lobby. Choose Settings for overs, then Toss. The host reviews and confirms Start match.
 \`-c bots\`  host an 11 vs 11 bot match as a spectator
 
 **How a ball works**
 The batter and the bowler each secretly pick a number on the match card.
 • **Different:** the batter scores the number they picked
 • **Matching picks** give a catch or a direct wicket based on role, score and repeats.
-Use **My options** for private limits. You have 30 seconds. See Protection, Catches and AFK in this menu.`
+Tap a number once. Invalid picks show your limits privately. You have 30 seconds. See Protection, Catches and AFK in this menu.`
     },
     protection: {
         label:"Protection and anti-spam",emoji:"🛡️",
@@ -47,13 +47,13 @@ BOWL · 1 / 1
 
 **Bowling** · 1–6. Two consecutive credited wickets unlock 0 on that bowler’s next delivery, even across overs. A double zero is always out. A wicketless ball resets the streak.
 
-Tap **My options** to see private controls and your allowances.`
+Defence has its own grey 0 button. An invalid pick shows your legal range privately.`
     },
     catches: {
         label:"Catches and drops",emoji:"🧤",
         text:`The keeper gets half the chances when available. Other chances go to eligible fielders, including the bowler.
 
-Batter and fielder secretly pick from the displayed choices. Match to complete the catch. Fielders can tap **Catch info** for the batter’s last five catch choices this innings.
+Batter and fielder secretly pick from the displayed choices. Match to complete the catch. Fielders can tap **History** for the batter’s last five catch choices this innings.
 
 A drop scores half the shot rounded up. 1 or 2 gives one run, 3 or 4 gives two, 5 or 6 gives three. Odd runs change ends.
 
@@ -98,7 +98,12 @@ When no bowler is available the bot checks for returns. Six misses keep BAT at o
     },
     host: {
         label: "Host and lobby", emoji: "🔑",
-        text: `\`-j\` \`-l\`  join, leave
+        text: `**Settings** · Host or admin sets overs, team size, difficulty, team names and abbreviations. Fill bots tops up both sides.
+**Toss** · Choose overs and have equal, nonempty teams. Keep filling after the decision.
+**Captain** · Select role groups and save. In Batting, choose a player and destination, then save. Bowling preferences save immediately. Ready is optional.
+**Start match** · Host only. Review and confirm when both squads have 4–11 each and meet the selected size. Changes require a fresh review.
+
+\`-j\` \`-l\`  join, leave
 \`-switch\`  move to the other side
 \`-so 5\`  set overs (1 to 20)
 \`-fill\` \`-fill 6\`  even up the teams with bots
@@ -115,7 +120,7 @@ When no bowler is available the bot checks for returns. Six misses keep BAT at o
 \`-dm\`  turn DM prompts on or off
 \`-pl\`  bring the lobby card down
 \`-hltma\`  time left before the lobby closes
-\`-toss\` \`-start\` \`-yeet\`  toss, start, delete`
+\`-toss\` \`-start\` \`-yeet\`  toss, review start, delete`
     },
     match: {
         label: "During a match", emoji: "🎯",
@@ -124,12 +129,12 @@ When no bowler is available the bot checks for returns. Six misses keep BAT at o
 \`-auto\`  let a bot play for you, and again to take over
 \`-auto @player\`  host control in practice only
 
-Pick when the number buttons light up.
+Tap 1–3 or 4–6. Grey 0 is defence. During catches the fielder can tap History. Score opens a private scorecard. At innings breaks tap Batting, Bowling or Analysis to change the shared page.
 
 **Captains**
-Before the toss use **-order 1 2 3 4** for batting and **-rotation 7 8** for bowling. Use your side’s roster numbers. Use **auto** to reset either plan.
+Before play use **-order 1 2 3 4** for batting and **-rotation 7 8** for bowling. Use your side’s roster numbers. Use **auto** to reset either plan.
 **-pass 2** transfers captaincy to a teammate.
-Choose early with **Captain** or use the dropdowns during play.
+Choose early with **Captain**, invite a human substitute or request a 60s break. The star marks the suggested bowler.
 \`-np @player\`  choose your next batter or bowler
 \`-ff\`  forfeit
 

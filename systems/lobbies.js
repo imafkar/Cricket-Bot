@@ -55,11 +55,13 @@ function release(lobby, committed = false) {
 
 /** After any roster change: rebuild roles, and make sure each captain plays for their own team. */
 function settle(lobby) {
-    lobby.plans = {};
+    lobby.readySides = {};
+    lobby.rosterVersion=(lobby.rosterVersion||0)+1;
     if (lobby.mode === "duel") return;
     for (const side of ["A", "B"]) {
         const team = teamOf(lobby, side), key = `captain${side}`;
         autoAssignRoles(team);
+        require("./preparation").reconcile(lobby,side);
         const current = team.find(p => p.id === lobby[key]);
         if (!current) lobby[`${key}Set`] = false;
         // A chosen captain stays. Otherwise the first human leads, or a bot if there's nobody else.
@@ -95,7 +97,7 @@ function addPlayer(lobby, info) {
         }
     }
     const side = lobby.teamA.length <= lobby.teamB.length ? "A" : "B";
-    if (teamOf(lobby, side).length >= config.MAX_TEAM) return { error: "The lobby is full." };
+    if (teamOf(lobby, side).length >= (lobby.teamSize||config.MAX_TEAM)) return { error: "The lobby is full." };
     teamOf(lobby, side).push(player);
     settle(lobby);
     return { player, side };
@@ -132,7 +134,7 @@ function addBot(lobby, side = null, filler = false) {
     let n = 1;
     while (findPlayer(lobby, `BOT_${n}`)) n++;
     const target = side || (lobby.teamA.length <= lobby.teamB.length ? "A" : "B");
-    if (teamOf(lobby, target).length >= config.MAX_TEAM) return false;
+    if (teamOf(lobby, target).length >= (lobby.teamSize||config.MAX_TEAM)) return false;
     teamOf(lobby, target).push(makePlayer({ id: `BOT_${n}`, name: pickBotName(lobby), username: `Bot ${n}`, isBot: true, filler }));
     settle(lobby);
     return true;
@@ -140,7 +142,7 @@ function addBot(lobby, side = null, filler = false) {
 
 /** Top both teams up with bots, to `size` a side or the bigger team's size. */
 function fill(lobby, size = 0) {
-    const target = Math.min(config.MAX_TEAM, Math.max(config.MIN_TEAM, size, lobby.teamA.length, lobby.teamB.length));
+    const target = Math.min(lobby.teamSize||config.MAX_TEAM, Math.max(config.MIN_TEAM, size||lobby.teamSize||0, lobby.teamA.length, lobby.teamB.length));
     let added = 0;
     for (const side of ["A", "B"]) {
         while (teamOf(lobby, side).length < target && addBot(lobby, side, true)) added++;
@@ -214,13 +216,15 @@ function readiness(lobby) {
     const teams = !teamSizeError(lobby);
     const overs = Number.isInteger(lobby.overs);
     const toss = Boolean(lobby.toss?.decision);
-    return { teams, overs, toss, all: teams && overs && toss };
+    const tossEligible=lobby.teamA.length>0 && lobby.teamA.length===lobby.teamB.length;
+    const sized=!lobby.teamSize||lobby.teamA.length===lobby.teamSize;
+    return { teams, overs, toss, tossEligible, sized, all: teams && sized && overs && toss };
 }
 
 /** Same people, same teams, fresh match. */
 function rematchLobby(old, hostId) {
     const lobby = createLobby({ guildId: old.guildId, channelId: old.channelId, hostId });
-    for (const key of ["teamAName", "teamBName", "teamACode", "teamBCode", "captainA", "captainB", "captainASet", "captainBSet", "overs", "difficulty", "dm", "mode", "target"]) {
+    for (const key of ["teamAName", "teamBName", "teamACode", "teamBCode", "captainA", "captainB", "captainASet", "captainBSet", "overs", "teamSize", "difficulty", "dm", "mode", "target"]) {
         lobby[key] = old[key];
     }
     const copy = p => ({ ...p, auto: false, autoUsed: false });

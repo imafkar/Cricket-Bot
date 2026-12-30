@@ -93,10 +93,10 @@ test("Discord checks invite identity, queues changes, and resumes a reconnect br
     const l=w.lobby();
     t.after(()=>{flow.clearTimers(l);store.lobbies.delete(l.channelId);});
     l.toss={stage:"DONE",winner:"A",decision:"BAT",callerTeam:"A",call:"HEADS",result:"HEADS"};
-    await w.say("100","-start");
+    await w.start("100");
     await until(()=>l.match?.ball);
     const i=engine.cur(l.match);
-    assert.ok((await w.press(i.striker,"mt:picks")).replies.length);
+    assert.ok(!JSON.stringify(w.channel.last().components).includes("mt:picks"));
     await w.say("100","-sub <@100> <@300>");
     const key=w.channel.last().components[0].components[0].custom_id;
     assert.match((await w.press("200",key)).replies[0].content,/invited/);

@@ -1,0 +1,202 @@
+// Each private menu carries the squad version and a compact, unsaved draft.
+const {StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,ButtonStyle}=require("discord.js");
+const {row,button,embed}=require("../utils/views");
+const {safe,plural}=require("../utils/format");
+const {allPlayers,canManage,teamOf,captainOf,teamName,sideOf}=require("../systems/players");
+const {ROLE_ORDER,ROLE_INFO,assignRoles,autoAssignRoles}=require("../systems/roleManager");
+const {validTeam,phases,version,ready,battingOrder,reconcile}=require("../systems/preparation");
+const {ranked}=require("../systems/substitutions");
+const setup=require("../systems/setup");
+const actions=require("../systems/actions");
+const config=require("../config");
+const green=ButtonStyle.Success,blue=ButtonStyle.Primary;
+const privateReply=(i,p)=>i.reply({...(typeof p==="string"?{content:p}:p),flags:MessageFlags.Ephemeral});
+const card=(title,body,...components)=>({embeds:[embed(title,body)],components});
+const menu=(id,title,options,count=1)=>row(new StringSelectMenuBuilder().setCustomId(id)
+    .setPlaceholder(title).setMinValues(count).setMaxValues(count).addOptions(options));
+const opt=(value,label,selected=false)=>({label,value:String(value),default:selected});
+const code=(l,s,action)=>"prep:"+s+":"+version(l,s==="host"?null:s)+":"+action+"~"+l.id;
+
+function confirmation(l){
+    const review=require("node:crypto").randomBytes(5).toString("hex");
+    l.review=review;
+    const id=action=>code(l,"host",action+":"+review);
+    const bots=allPlayers(l).filter(p=>p.isBot).length;
+    const team=s=>safe(teamName(l,s),30);
+    return card("Confirm match",[
+        "**"+team("A")+" vs "+team("B")+"**",
+        plural(l.overs,"over")+" · "+l.teamA.length+"v"+l.teamB.length+" · "+(ranked(l)?"Ranked":"Practice"),
+        team(l.toss.winner)+" chose to "+l.toss.decision.toLowerCase()+" first",
+        plural(allPlayers(l).length-bots,"human")+" · "+plural(bots,"bot"),
+        "✓ Equal teams   ·   ✓ Roles checked   ·   ✓ Toss complete"
+    ].join("\n"),row(button(id("confirm"),"Confirm start",green),button(id("cancel"),"Cancel")));
+}
+function settings(l){
+    const id=a=>code(l,"host",a);
+    const sizes=Array.from({length:config.MAX_TEAM-config.MIN_TEAM+1},(_,i)=>i+config.MIN_TEAM)
+        .filter(n=>n>=Math.max(l.teamA.length,l.teamB.length));
+    return card("Match settings","Choose overs, squad size and bot difficulty. Changes save immediately.",
+        menu(id("overs"),"Overs",Array.from({length:config.MAX_OVERS},(_,i)=>opt(i+1,plural(i+1,"over"),l.overs===i+1))),
+        menu(id("size"),"Players per team",[opt(0,"Flexible · 4–11 per side",!l.teamSize),...sizes.map(n=>opt(n,n+"v"+n,n===l.teamSize))]),
+        menu(id("level"),"Bot difficulty",config.DIFFICULTIES.map(k=>opt(k,"Bots · "+k,k===l.difficulty))),
+        row(button(id("names"),"Team names & abbreviations"),button(id("close"),"Close")));
+}
+function names(l){
+    const fields=[];
+    for(const s of ["A","B"])for(const k of ["Name","Code"]){
+        const key="team"+s+k;
+        const field=new TextInputBuilder().setCustomId(key).setLabel("Team "+s+(k==="Code"?" Abbreviation (optional)":" name"))
+            .setStyle(TextInputStyle.Short).setRequired(k==="Name").setMaxLength(k==="Name"?30:3);
+        if(k==="Code")field.setPlaceholder("1–3 letters or digits, or leave blank for auto");
+        if(l[key])field.setValue(l[key]);
+        fields.push(row(field));
+    }
+    return new ModalBuilder().setCustomId(code(l,"host","rename")).setTitle("Team names & abbreviations").addComponents(fields);
+}
+const labels={opening:"Opening bowler",powerplay:"Powerplay",middle:"Middle overs",death:"Death overs"};
+const roleNames={bat:"Batters",wk:"Keeper",alr:"All-rounders",bowl:"Bowlers"};
+function captain(l,s,page="home",draft="",moving=""){
+    const id=a=>code(l,s,a),team=teamOf(l,s),plan=l.plans?.[s]||{};
+    const back=button(id("home"),"Back");
+    const title=safe(teamName(l,s),30)+" · "+team.length+" players";
+    const pick=(p,selected=false)=>({...opt(p.id,(p.isBot?"◆ ":"")+p.name,selected),description:ROLE_INFO[p.role].name});
+    const order=battingOrder(team,plan).map(uid=>team.findIndex(p=>p.id===uid).toString(16)).join("");
+    const list=(seq,roles)=>[...seq].map((n,i)=>{
+        const j=parseInt(n,16),p=team[j];
+        return "**"+(i+1)+"**  "+(p.isBot?"◆ ":"")+safe(p.name,25)+" · "+ROLE_INFO[roles?ROLE_ORDER[roles[j]]:p.role].name;
+    }).join("\n");
+    if(page==="roles"){
+        draft=draft||team.map(p=>ROLE_ORDER.indexOf(p.role)).join("");
+        const players=team.map((p,j)=>({...p,role:ROLE_ORDER[draft[j]]}));
+        const menus=ROLE_ORDER.flatMap(r=>{
+            const count=players.filter(p=>p.role===r).length;
+            if(!count)return [];
+            return [menu(id("role:"+draft+":"+r),roleNames[r],players.map(p=>({...pick(p,p.role===r),label:roleNames[r]+" · "+(p.isBot?"◆ ":"")+p.name})),count)];
+        });
+        return card("Assign roles","Select a complete group to swap roles. Save when done.\n"+list(order,draft),
+            ...menus,row(button(id("saveRoles:"+draft),"Save roles",green),back));
+    }
+    if(page==="order"){
+        draft=draft||order;
+        const person=team.find(p=>p.id===moving);
+        return card("Batting order","The first two open. Select a player, then a position.\n"+list(draft),
+            menu(id("move:"+draft),"Select player",team.map(p=>pick(p,p.id===moving))),
+            ...(person?[menu(id("position:"+draft+":"+moving),"Move to position",team.map((_,i)=>opt(i,"Position "+(i+1))))]:[]),
+            row(button(id("saveOrder:"+draft),"Save order",green),button(id("autoOrder"),"Auto order"),back));
+    }
+    if(page==="bowling"){
+        const options=team.filter(p=>p.role!=="wk").sort((a,b)=>ROLE_ORDER.indexOf(b.role)-ROLE_ORDER.indexOf(a.role));
+        return card("Bowling preferences","Opening · Powerplay · Middle · Death\nChoices save immediately and replace a fixed rotation. You can override them during play.",
+            ...phases.map(k=>menu(id("phase:"+k),labels[k],[opt("auto",labels[k]+" · Auto",!plan[k]),
+                ...options.map(p=>({...pick(p,p.id===plan[k]),label:labels[k]+" · "+(p.isBot?"◆ ":"")+p.name}))])),
+            row(button(id("autoBowl"),"Auto plan"),back));
+    }
+    const counts=ROLE_ORDER.map(r=>ROLE_INFO[r].name+" "+team.filter(p=>p.role===r).length).join(" · ");
+    return card("Captain · "+title,counts+"\n"+list(order)+"\n-# ◆ Bot · Ready is optional",
+        row(button(id("roles"),"Roles",blue),button(id("order"),"Batting"),button(id("bowling"),"Bowling")),
+        row(button(id("ready"),ready(l,s)?"Unready":"Ready",green),button(id("auto"),"Auto lineup"),button(id("reset"),"Reset")),
+        row(button(id("close"),"Close")));
+}
+function open(i,l,user,action){
+    if(l.started||l.quick)return privateReply(i,"Setup is closed.");
+    if(action==="start")return privateReply(i,actions.startError(l,user)?.error||confirmation(l));
+    if(action==="settings")return privateReply(i,canManage(l,user)?settings(l):"Only the host or an admin can edit settings.");
+    const s=sideOf(l,user.id);
+    return privateReply(i,s&&captainOf(l,s)===user.id?captain(l,s):"Only team captains can manage lineups.");
+}
+
+async function handle(i,[s,stamp,a,x,y],{lobby:l,user}){
+    const fail=msg=>privateReply(i,msg);
+    const close=content=>i.update({content,embeds:[],components:[]});
+    if(!l||l.started||l.quick)return fail("Setup is closed.");
+    const host=s==="host";
+    if(host?!canManage(l,user):(!["A","B"].includes(s)||captainOf(l,s)!==user.id))return fail("You no longer manage this panel.");
+    if(a==="close")return close("Panel closed.");
+    if(stamp!==version(l,host?null:s))return fail("Setup changed. Reopen the panel from the lobby.");
+    const v=i.values?.[0];
+    if(host){
+        if(a==="confirm"||a==="cancel"){
+            if(l.hostId!==user.id)return fail("Only the host can confirm or cancel.");
+            if(!x||x!==l.review)return fail("Review the latest start request.");
+            delete l.review;
+            if(a==="cancel")return close("Start cancelled.");
+            const work=actions.start(l,user);
+            await i.deferUpdate();
+            const result=await work;
+            const payload={content:result?.error||"Match started.",components:[],embeds:[]};
+            return i.editReply?i.editReply(payload):i.update(payload);
+        }
+        if(a==="names")return i.showModal(names(l));
+        if(a==="rename"){
+            const values={};
+            for(const k of ["teamAName","teamBName","teamACode","teamBCode"]){
+                const name=i.fields.getTextInputValue(k).trim();
+                if(k.endsWith("Code")){
+                    if(!/^[a-z0-9]{0,3}$/i.test(name))return fail("Use up to three letters or digits.");
+                    values[k]=name.toUpperCase()||null;
+                }else{
+                    if(!name||name.length>30)return fail("Enter both team names.");
+                    values[k]=name;
+                }
+            }
+            if(values.teamACode&&values.teamACode===values.teamBCode)return fail("Choose a different abbreviation for each team.");
+            Object.assign(l,values);
+        }else if(a==="size"){
+            const n=Number(v);
+            if(!Number.isInteger(n)||n!==0&&(n<Math.max(config.MIN_TEAM,l.teamA.length,l.teamB.length)||n>config.MAX_TEAM))return fail("Choose a valid team size.");
+            l.teamSize=n||null;
+        }else if(a==="level"||a==="overs"){
+            const result=a==="level"?actions.setDifficulty(l,user,v):actions.setOvers(l,user,Number(v));
+            if(result.error)return fail(result.error);
+            return i.update(settings(l));
+        }else return fail("Unknown setting.");
+        setup.refresh(l);
+        return i.update(settings(l));
+    }
+    const team=teamOf(l,s),own=()=>((l.plans??={})[s]??={});
+    const show=(...args)=>i.update(captain(l,s,...args));
+    if(["home","roles","order","bowling"].includes(a))return show(a);
+    if(a==="role"||a==="saveRoles"){
+        const players=team.map((p,j)=>({...p,role:ROLE_ORDER[x[j]]}));
+        if(a==="role"){
+            const selected=players.filter(p=>i.values.includes(p.id));
+            if(!selected.length||selected.length!==players.filter(p=>p.role===y).length)return fail("Select the full role group.");
+            const result=assignRoles(players,selected,y);
+            if(!result.success)return fail(result.error);
+            return show("roles",players.map(p=>ROLE_ORDER.indexOf(p.role)).join(""));
+        }
+        if(!validTeam(players))return fail("Invalid role mix.");
+        team.forEach((p,j)=>Object.assign(p,{role:players[j].role,manualRole:true}));
+    }else if(["move","position","saveOrder"].includes(a)){
+        const seq=[...x].map(n=>team[parseInt(n,16)]?.id);
+        if(seq.length!==team.length||seq.includes(undefined)||new Set(seq).size!==team.length)return fail("Reopen the batting order.");
+        if(a==="move")return show("order",x,v);
+        if(a==="position"){
+            if(!seq.includes(y)||!team[Number(v)])return fail("Choose a player and position.");
+            const draft=[...x];
+            draft.splice(Number(v),0,...draft.splice(seq.indexOf(y),1));
+            return show("order",draft.join(""));
+        }
+        own().order=seq;
+    }else if(a==="phase"&&phases.includes(x)){
+        if(v!=="auto"&&!team.some(p=>p.id===v&&p.role!=="wk"))return fail("Choose an eligible bowler.");
+        const plan=own();
+        delete plan.rotation;
+        if(v==="auto")delete plan[x];else plan[x]=v;
+    }else if(a==="autoBowl"){
+        for(const k of [...phases,"rotation"])delete own()[k];
+    }else if(a==="autoOrder")delete own().order;
+    else if(a==="ready"){
+        const mark=ready(l,s)?null:version(l,s);
+        (l.readySides??={})[s]=mark;
+    }else if(a==="auto"||a==="reset"){
+        for(const p of team)p.manualRole=false;
+        autoAssignRoles(team);
+        if(a==="reset")delete l.plans?.[s];else delete own().order;
+    }else return fail("Unknown action.");
+    reconcile(l,s);
+    if(a!=="ready")delete l.readySides?.[s];
+    setup.refresh(l);
+    return show(a==="phase"||a==="autoBowl"?"bowling":"home");
+}
+module.exports={open,handle,confirmation};

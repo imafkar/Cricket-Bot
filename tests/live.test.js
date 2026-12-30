@@ -50,7 +50,7 @@ test("uneven teams cannot toss or start, including after a completed toss",async
     assert.ok(!l.started);
     await w.say("90","-j");
     assert.equal(store.readiness(l).all,true);
-    await w.say("10","-start");
+    await w.start("10");
     assert.ok(l.started);
 });
 test("only equal classic sides of four to eleven can play",()=>{
@@ -63,7 +63,7 @@ test("only equal classic sides of four to eleven can play",()=>{
 async function start() {
     const {w,l}=await ready();
     l.toss={winner:"A",decision:"BAT",stage:"DONE"};
-    await w.say("10","-start");
+    await w.start("10");
     const id=l.match.choice.id;
     await w.press(l.captainA,"ch:"+id+":openers:auto");
     await w.press(l.captainB,"ch:"+id+":bowler",{values:["auto"]});

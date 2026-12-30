@@ -111,7 +111,7 @@ async function toss(lobby, user) {
         return { error: "Only a captain, host or admin can start the toss." };
     if (lobby.started) return { error: running };
     const ready = store.readiness(lobby);
-    if (!ready.teams) return { error: teamSizeError(lobby) };
+    if (!ready.tossEligible) return { error: teamSizeError(lobby)||"Both teams need a captain." };
     if (lobby.toss) return { error: lobby.toss.decision ? "The toss is done. Press **Start match**." : "The toss is already happening." };
     if (!ready.overs) return { error: "Choose the number of overs first." };
     await setup.startToss(lobby);
@@ -127,15 +127,20 @@ function answerToss(lobby, user, answer) {
     return { ok: true, run: () => (calling ? setup.callToss(lobby, answer) : setup.decideToss(lobby, answer)) };
 }
 
-async function start(lobby, user) {
-    if (!canManage(lobby, user)) return { error: needHost };
+function startError(lobby,user){
+    if(lobby.hostId!==user.id)return {error:"Only the host can confirm the start."};
     if (lobby.started) return { error: running };
     const ready = store.readiness(lobby);
     if (!ready.teams) return { error: teamSizeError(lobby) };
     if (!ready.overs) return { error: "Choose the number of overs first." };
     if (!ready.toss) return { error: "Do the toss first." };
     if (store.full()) return { error: grounds };
-    return setup.begin(lobby);
+    if(!ready.sized)return {error:"Fill both squads to "+lobby.teamSize+" players first."};
+    if(!require("./preparation").validRoles(lobby))return {error:"Check both teams’ role assignments."};
+    return null;
+}
+async function start(lobby,user){
+    return startError(lobby,user)||setup.begin(lobby);
 }
 
 /** The last finished match in this channel can be replayed or taken to a super over. */
@@ -207,7 +212,7 @@ function nominate(lobby, user, kind, id) {
     return { ok: true, player: findPlayer(lobby, id) };
 }
 
-module.exports = {
+module.exports = { startError,
     create, quick, join, leave, switchSide, fill, setOvers, setDifficulty, toss, answerToss, start,
     rematch, superOver, resume, nominate, grounds
 };

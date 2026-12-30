@@ -2,7 +2,7 @@
 
 ## A delivery
 
-Tap **My options** for your legal picks and repeat warning. Different numbers score the shot. Matching numbers give a catch or direct wicket according to your role, pre-ball score and consecutive picks. A dropped catch scores half rounded up. See [full rules and examples](RULES.md).
+Tap one number on the shared keypad. Invalid picks show your legal range privately. During a catch the selected fielder can tap **History**. Different numbers score the shot. Matching numbers give a catch or direct wicket according to your role, pre-ball score and consecutive picks. A dropped catch scores half rounded up. See [full rules and examples](RULES.md).
 
 Use **-help protection**, **-help shots**, **-help catches**, **-help team** and **-help afk** in Discord.
 
@@ -32,13 +32,25 @@ Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favour
 | `-diff expert` | Change difficulty before play |
 | `-shuffle`, `-swap 3 5`, `-kick 3` | Shuffle, swap or remove by lobby number |
 | `-a 3 wk` | Assign a role. The bot exchanges roles if required by team quotas |
-| `-abb 1 HXI` | Set a scoreboard code of 1–3 letters or digits for side 1 or 2. Captains can use `-abb HXI`. Use `auto` in place of the code to restore initials. |
+| `-abb 1 HXI` | Set a scoreboard abbreviation of 1–3 letters or digits for side 1 or 2. Captains can use `-abb HXI`. Use `auto` in place of the abbreviation to restore initials. Manual abbreviations take priority. If initials clash, the bot tries another letter from the last word first. River Riders and Royal Rangers become RR and RRA. If no extra letter fits, it shortens the abbreviation or adds a digit. |
 | `-ctn 1 Harbour XI` | Name side 1 or 2. Captains can use `-ctn Harbour XI`. The bot uses the initials of the first three words (HX here), or up to three letters for a single word. A custom code takes priority even after a rename. |
 | `-ch @player`, `-cc @player` | Transfer host duties or choose a captain |
 | `-dm` | Toggle additional DM prompts |
-| `-toss`, `-start`, `-yeet` | Toss, start or confirm deletion of the game |
+| `-toss`, `-start`, `-yeet` | Toss, review the start or confirm deletion of the game |
 
-Teams must be equal before the toss and at match start (4–11 per side, or 1 vs 1 for a duel). Use `-fill` to balance the sides. Both captains can start the toss by command or button. Only the calling captain calls the coin, and only the winning captain can choose to bat or bowl. The host and server administrators manage the remaining setup. Captains may change roles for their own team before play. Use the roster numbers shown on the lobby card. Team changes and role reassignment clear saved lineup plans, so set them after the roster is final.
+### Mobile lobby
+
+- **Join**, **Switch** and **Leave** manage seats. A diamond marks a bot. Humans can take a filler seat.
+- **Settings** opens a private host or admin panel for overs, team size, bot difficulty, team names and abbreviations. Flexible size allows equal squads of 4–11. A fixed size limits new seats and requires that many players on each side. **Fill bots** fills to the selected size or balances flexible teams to at least four.
+- **Toss** works once overs are selected and both sides have the same nonzero player count. Either captain, the host or an admin can initiate it. A captain calls the coin and the winner chooses the innings. A completed toss stays with the winning side through roster changes. Continue joining or preparing teams after the toss.
+- **Captain** opens your own squad. **Roles** lets you select the full group for each role. The bot swaps players while keeping the required counts. Tap **Save roles**. In **Batting**, select a player and a position, repeat as needed, then **Save order**. The first two open. Remaining players keep their relative order when someone leaves. Newcomers join the end of a saved order.
+- **Bowling** saves an opening bowler and preferences for the first 30%, middle 45% and final 25% of overs. In a T20 these are overs 1–6, 7–15 and 16–20. The opening choice takes priority on the first ball. Preferences replace a fixed rotation. Captains can override them live. If the preferred player is unavailable or out of quota the bot picks another eligible player.
+- **Auto lineup** restores automatic roles and batting order. **Reset** also clears bowling plans. **Ready** is an optional signal. A new captain inherits the side’s plans. Reopen private menus after squad changes.
+- **Start match** opens a private review. The **-start** command posts a review in chat. Only the host can confirm or cancel. Teams, roles, overs, size and toss are checked again. Changing the roster invalidates the review. Duels use one player per side. Quick games still start automatically.
+
+### Mobile match controls
+
+The first row holds **0** (defence), **Captain** and **Score**. The next two rows hold **1–3** and **4–6**. **Captain** opens private nominations, substitution invites and a 60-second reconnect break. A star marks the default bowler. **Score** opens a private scorecard. Completed overs and wickets remain in chat. The innings card switches between **Batting**, **Bowling** and **Analysis** for everyone. The full scorecard groups batting and bowling by team, with Team A first, Team B second and analysis, player stats and any Super Over last. Use **-history** for older scorecards.
 
 ## Captain controls and live play
 

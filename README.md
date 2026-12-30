@@ -39,7 +39,7 @@ Open **-sb** for separate [batting](samples/innings.png) and [bowling](samples/b
 
 Wicket banners stay in chat. Each completed over gets one permanent scoreboard with all six deliveries and the finishing bowler. The next live card starts with empty delivery boxes. The bot draws a wicket card locally. If the renderer fails, it attaches a bundled W thumbnail beside the dismissal. With CRICKET_TEXT_ONLY=1 or no attachment permission, it uses text. To add your own GIFs underneath, save them in **assets/gifs/** as **caught.gif**, **keeper.gif** (caught by the keeper) or **bowled.gif**, then restart. They must be files. A tenor.com link opens a web page, so Discord can't show it as an image.
 
-Both captains can use **-toss** or the Toss button. The randomly selected calling captain chooses heads or tails. The winning captain chooses whether to bat or bowl. The host or an administrator still starts the match.
+Both captains can use **-toss** or the Toss button. The randomly selected calling captain chooses heads or tails. The winning captain chooses whether to bat or bowl. The toss can finish before the lobby fills. Captains use private panels for roles, batting order and bowling preferences. Only the host can confirm the start of a classic match. See the [mobile lobby guide](COMMANDS.md#mobile-lobby).
 
 ## Upgrade from v2 or an earlier v3 release
 
@@ -53,7 +53,7 @@ To take another snapshot, run **npm run backup** from the installed project. Cop
 ## Play
 
 - **-quick** starts a short practice game. **-quick 5 6 expert** gives each team five overs and six players.
-- **-c** opens a classic lobby. Have friends use **-j**, then **-fill**, **-so 2**, **-toss** and **-start**. The lobby buttons do the same jobs.
+- **-c** opens a classic lobby. Have friends use **-j**, then **-fill**, **-so 2**, **-toss** and **-start**. Review the details and press **Confirm start**. The lobby buttons do the same jobs.
 - **-duel** opens a one-wicket duel. Another player joins using **-j**. The host tosses and starts the match.
 - **-sprint expert** starts a six-ball, two-wicket game against bots. **-chase 24 2 hard** sets a target of 24 in two overs.
 - **-cup create 4** starts a four-person knockout. Others enter with **-cup join**. Use **-cup start** for the draw and first duel. The bracket advances automatically. Use **-cup next** when the next pair is ready.

@@ -68,6 +68,7 @@ function showCard(lobby, { fresh = false } = {}) {
         // Edits don't notify anyone, so somebody who is newly needed gets a new card.
         const mentioned = payload.content.match(/\d+/g) || [];
         const unseen = mentioned.some(id => !r.pinged.has(id));
+        payload.allowedMentions={parse:[],users:mentioned.filter(id=>!r.pinged.has(id))};
         if (lobby.cardId && !fresh && !unseen && r.chatter < config.REPOST_AFTER_MESSAGES) {
             if (await deliver(lobby.cardId)) return true;
         }
@@ -425,7 +426,7 @@ async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) 
     if (!live(lobby)) return;
     if (stage === "CHASE") {
         const card = await views.breakCard(lobby, discord.canAttach(lobby));
-        if (!await discord.post(lobby,card) && card.files) await discord.post(lobby, views.breakCard(lobby,false));
+        if (!await discord.post(lobby,card) && card.files?.length) await discord.post(lobby, views.breakCard(lobby,false));
         if (live(lobby)) await beginInnings(lobby, config.BOT_BALL_DELAY_MS * 2);
         return;
     }
@@ -758,7 +759,10 @@ async function finish(lobby, { posts = [] } = {}) {
     for (const payload of posts) await announce(lobby, payload);
     // The last innings has no break after it, so its batting and bowling go out before the result.
     const last = match.innings.length - 1;
-    if (match.innings[last].balls) await announce(lobby, views.inningsCard(summary, last, discord.canAttach(lobby)));
+    if (match.innings[last].balls) {
+        const card=await views.inningsPanel(lobby,last,"bat",discord.canAttach(lobby));
+        if(!await discord.post(lobby,card)&&card.files.length)await discord.post(lobby,views.inningsPanel(lobby,last,"bat",false));
+    }
     if(matchId && !summary.practice && match.incidents){
         const notices=Object.keys(match.incidents).map(id=>{
             const until=db.cooldown(lobby.guildId,id);

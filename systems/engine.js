@@ -35,7 +35,9 @@ function createInnings(lobby, number, batting, overs=lobby.overs) {
     const part=squad.filter(p=>p.role==="bat").map(p=>p.id);
 
     const solo = order.length === 1 && lobby.mode === "duel";
-    const rotation = lobby.plans?.[bowling]?.rotation;
+    const {opening,powerplay,middle,death,rotation}=lobby.plans?.[bowling]||{};
+    const preferences={powerplay,middle,death};
+    const preferred=[opening,powerplay].find(id=>bowlers.includes(id));
     const plannedBowl = rotation?.length && rotation.every(id => bowlers.includes(id));
     const leader = findPlayer(lobby,lobby["captain" + bowling]);
     const expert = lobby.difficulty === "expert" && !plannedBowl && !!(leader?.isBot || leader?.auto);
@@ -51,10 +53,11 @@ function createInnings(lobby, number, batting, overs=lobby.overs) {
     return {
         innings: {
             number, batting, bowling, order, bowlers, stats, solo, part, caps:rules.quotas(squad,overs), expert, plannedBat: !!plannedBat,
+            preferences,planOvers:overs,
             rotation: plannedBowl ? [...rotation] : null,
             striker: order[0],
             nonStriker: order[1] ?? null,
-            bowler: plannedBowl ? rotation[0] : bowlers[bowlers.length - 1],
+            bowler: plannedBowl ? rotation[0] : preferred || bowlers[bowlers.length - 1],
             previousBowler: null,
             batted: order.slice(0, 2),
             score: 0, wickets: 0, balls: 0,
@@ -125,6 +128,9 @@ function takeNextBowler(inn) {
         const next = inn.rotation[Math.floor(inn.balls / 6) % inn.rotation.length];
         if (options.includes(next)) return next;
     }
+    const fraction=inn.balls/(6*inn.planOvers);
+    const preference=inn.preferences?.[fraction<.3?"powerplay":fraction<.75?"middle":"death"];
+    if(options.includes(preference))return preference;
     const main=options.filter(id=>!inn.part?.includes(id));
     if(main.length) options=main;
     if(!options.length)return null;

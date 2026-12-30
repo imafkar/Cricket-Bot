@@ -6,7 +6,7 @@ Run **node --test tests/season.test.js tests/profile-pages.test.js tests/pressur
 
 Run `node --test tests/rules.test.js` for role boundaries, repeat resets, drops, zero and power budgets, substitute consent, personal figures, cooldowns, reconnects and saved emergency bowling. Use `node --test tests/*.test.js` for the complete suite and `node tests/stress.js` for 10,000 seeded engine matches. Historical trial reports describe separate models.
 
-On a private test server, try a third repeated matched six, inspect Catch info as the fielder, invite a reserve during a ball, then restart during a reconnect break. Check that the incoming human has the remaining quota and both players keep their own figures.
+On a private test server, try a third repeated matched six, inspect History as the fielder, invite a reserve during a ball, then restart during a reconnect break. Check that the incoming human has the remaining quota and both players keep their own figures.
 
 Node 24.24.0 on Linux x64 passed the full automated suite using the simulated Discord channel. A fresh ZIP extraction with npm ci --include=optional reproduced all seven sample PNGs byte for byte. The three targeted checks covered long names, all dismissal graphics and a failed renderer with a local thumbnail or explicit text mode. The stress run completed 10,000 games, 415,948 deliveries and 40,365 wickets.
 
@@ -63,3 +63,7 @@ These checks need a real Discord test server and were not run against the user's
 3. In a classic lobby turn on **-dm**, try a catch and restart during the choice. Confirm the same fielder is requested and the first pick remains locked. Check that expired controls cannot affect the next match.
 4. In a channel without Attach Files verify text scorecards, then restore the permission and open the PNG and CSV. Check actual Discord rate limits, notifications, avatar loading and optional remote animations.
 5. On the intended host confirm that a restart retains the SQLite file and a snapshot can be recovered in a separate directory. Record any host-specific warnings before rolling out.
+
+## Mobile setup checks
+
+Run `node --test tests/preparation.test.js tests/toss.test.js tests/innings.test.js`. On mobile, complete an early toss, fill to 11, edit a role group, move an opener and select an opening bowler. Have the host open the confirmation, switch a player and verify the stale confirmation fails. Confirm a fresh review. Check the keypad with large text, the private catch history, the shared innings tabs and attachment fallback.

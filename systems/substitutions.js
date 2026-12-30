@@ -52,6 +52,10 @@ function replace(l,s,from,to){
         (i.unavailable??={})[from]=true;
     }
     const plan=l.plans?.[s];
+    for(const phase of require("./preparation").phases){
+        if(plan?.[phase]===from)plan[phase]=to.id;
+        if(i.preferences?.[phase]===from)i.preferences[phase]=to.id;
+    }
     for(const k of ["order","rotation"])if(plan?.[k])plan[k]=swap(plan[k]);
     for(const task of m.choice?.tasks||[]){
         task.options=swap(task.options);

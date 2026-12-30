@@ -60,6 +60,11 @@ async function command({message,user,lobby:l,args,command}){
     const id=args[1]?.match(/^<@!?(\d+)>$/)?.[1];
     const account=id&&message.mentions.users.get?.(id);
     if(!teammate||!account||account.bot||!message.mentions.members?.has(id))return fail("Use -sub @outgoing @incoming with two human server members.");
+    return invite(l,side,user,target,account,fail,payload=>send(message,payload));
+}
+function invite(l,side,user,target,account,fail,publish){
+    const m=l.match,id=account.id;
+    if(captainOf(l,side)!==user.id)return fail("Only the current captain can invite a substitute.");
     const error=subs.check(l,side,target.id,account);
     if(error)return fail(error);
     const offers=m.offers??={};
@@ -68,7 +73,7 @@ async function command({message,user,lobby:l,args,command}){
     offers[side]={token,from:target.id,invited:id,by:user.id,expires:Date.now()+60000};
     store.save(l);
     const control=(action,label,style)=>views.button("sub:"+side+":"+token+":"+action+"~"+l.id,label,style);
-    return send(message,{content:"<@"+id+"> · replace "+views.name(l,target.id)+" as "+target.role.toUpperCase()+
+    return publish({content:"<@"+id+"> · replace "+views.name(l,target.id)+" as "+target.role.toUpperCase()+
         "? Remaining slot limits carry over. Accept within 60 seconds.",
         allowedMentions:{users:[id],parse:[]},components:[views.row(control("yes","Accept",ButtonStyle.Success),control("no","Decline",ButtonStyle.Danger))]});
 }
@@ -89,4 +94,4 @@ async function respond(i,[side,token,action],{lobby:l,user}){
     await i.update({content,components:[]});
     await flow.refreshAvailability(l);
 }
-module.exports={command,ready,respond};
+module.exports={command,ready,respond,invite};

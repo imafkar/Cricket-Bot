@@ -33,7 +33,7 @@ async function twoPlayers({ overs = 2, size = 4, start = true } = {}) {
     await w.say("100", `-so${overs}`);
     const l = w.lobby();
     l.toss = { stage: "DONE", winner: "A", decision: "BAT", callerTeam: "A", call: "HEADS", result: "HEADS" };
-    if (start) { await w.say("100", "-start"); await until(() => l.match?.ball, 2000, "first ball"); }
+    if (start) { await w.start("100"); await until(() => l.match?.ball, 2000, "first ball"); }
     return { w, l };
 }
 test("team names generate initials automatically unless the team overrides them", async () => {
@@ -49,6 +49,16 @@ test("team names generate initials automatically unless the team overrides them"
     await w.say("200", "-abb auto");
     assert.equal(teamCodes(l).B, "RBS");
     await setup.close(l);
+});
+
+test("matching initials use the team name and respect manual abbreviations", () => {
+    const { teamCodes } = require("../systems/players");
+    const teams = {teamAName:"River Riders", teamBName:"Royal Rangers"};
+    assert.deepEqual(teamCodes(teams), {A:"RR", B:"RRA"});
+    assert.deepEqual(teamCodes({...teams,teamBCode:"RR"}), {A:"RRI", B:"RR"});
+    assert.deepEqual(teamCodes({...teams,teamACode:"RR"}), {A:"RR", B:"RRA"});
+    assert.deepEqual(teamCodes({teamAName:"Red Rock Stars",teamBName:"Royal River Suns"}), {A:"RRS",B:"RRU"});
+    assert.deepEqual(teamCodes({teamAName:"RR",teamBName:"RR"}), {A:"RR",B:"RR2"});
 });
 
 test("team abbreviations stay short, distinct and separate from full names", async () => {
@@ -97,7 +107,7 @@ test("bot matches of every size finish, add up, and free the channel", async () 
         for (const p of allPlayers(l)) { p.isBot = true; p.name = (p.name + "_very_long_discord_username_here").slice(0, 32); }
         await w.press("1", "lb:toss");
         await until(() => l.toss?.decision, 2000, "toss");
-        await w.press("1", "lb:start");
+        await w.start("1");
         await until(() => l.match?.status === "DONE", 60000, `match ${i} (${l.match?.status})`);
         await wait(5);
         for (const inn of l.match.innings) {
@@ -222,7 +232,7 @@ test("bug 8 and 9: no @everyone in names, no raw bot ids", async () => {
     const { w, l } = await twoPlayers({ start: false });
     await w.say("100", "-ctn 1 @everyone");
     assert.equal(l.teamAName, "@everyone");
-    await w.say("100", "-cc 2"); await w.say("100", "-a 2 bowl"); await w.say("100", "-start");
+    await w.say("100", "-cc 2"); await w.say("100", "-a 2 bowl"); await w.start("100");
     await until(() => l.match?.ball);
     assert.doesNotMatch(w.channel.text(), /@everyone|<@BOT/);
     await setup.close(l);
@@ -357,7 +367,7 @@ test("stats, leaderboards, history and saved scorecards", async () => {
 test("dropdowns: openers and first bowler, then every wicket and over", async () => {
     Object.assign(config, { OPENERS_CHOICE_MS: 5000, CHOICE_MS: 5000 });
     const { w, l } = await twoPlayers({ size: 6, start: false });
-    await w.say("100", "-start");
+    await w.start("100");
     await until(() => l.match?.choice && l.cardId);
     const inn = engine.cur(l.match);
     const pick = (uid, kind, values) => w.press(uid, `ch:${l.match.choice?.id}:${kind}`, { values });
@@ -415,7 +425,7 @@ test("dropdowns never hold a match up: timeouts, absent captains, choosing early
 
     Object.assign(config, { OPENERS_CHOICE_MS: 5000 });
     const next = await twoPlayers({ size: 6, start: false });
-    await next.w.say("100", "-start");
+    await next.w.start("100");
     await until(() => next.l.match?.choice);
     flow.clearTimers(next.l);
     store.lobbies.delete(next.l.channelId);

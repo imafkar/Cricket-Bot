@@ -6,7 +6,7 @@ Use **-help** in Discord. Choose a topic or open **-help protection**, **-help s
 
 ## Each delivery
 
-You have 30 seconds to pick privately on the card or by DM if enabled. Tap **My options** to check your legal range and remaining allowances. If multiple games need your DM, include the turn code. The shared number pad is visible to everyone. The bot checks your role, turn and limits before accepting any number.
+You have 30 seconds to pick privately on the card or by DM if enabled. Invalid selections show a private reminder of your range and limits. If multiple games need your DM, include the turn code. The shared number pad is visible to everyone. The bot checks your role, turn and limits before accepting any number.
 
 - Different numbers score the batter's pick. Zero is a defensive shot that uses a ball and scores nothing.
 - Matching positive numbers use the table below. Read the batter's score **before this delivery**. A direct wicket means bowled without a catch prompt.
@@ -42,7 +42,7 @@ A direct wicket stays direct. Changing ends, completing an over or surviving a d
 
 ## Catch decisions
 
-When available the keeper gets a 50% chance of selection. Otherwise the bot draws from the other available fielders, including the bowler. A lone available keeper takes every chance. Both players secretly choose 1-2 or 1-3. **Catch info** shows the assigned fielder up to five earlier catch picks by this batter in this innings.
+When available the keeper gets a 50% chance of selection. Otherwise the bot draws from the other available fielders, including the bowler. A lone available keeper takes every chance. Both players secretly choose 1-2 or 1-3. **History** shows the assigned fielder up to five earlier catch picks by this batter in this innings.
 
 Equal catch picks mean out. A keeper catch shows (wk). A bowler catching their own delivery gets a caught-and-bowled dismissal. A drop scores half the original shot rounded up, credited to the batter and charged to the bowler. A 1 or 2 gives 1, a 3 or 4 gives 2, a 5 or 6 gives 3.
 

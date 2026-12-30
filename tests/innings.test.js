@@ -29,18 +29,23 @@ async function play(command, before = () => {}) {
     return { w, l };
 }
 const names = m => (m.files || []).map(f => f.name);
-const pairs = w => w.channel.all.filter(m => names(m).join() === "innings.png,bowling.png");
+const pairs = w => w.channel.all.filter(m => names(m).join() === "innings.png");
 
-test("each innings sends its batting and bowling pictures in one message", async () => {
+test("each innings opens batting and switches to bowling in the same message", async () => {
     const { w, l } = await play("-quick 1");
     const cards = pairs(w);
     assert.equal(cards.length, 2);
     assert.match(cards[0].embeds[0].title, /need \d+ from 1 over/);
-    l.match.innings.forEach((inn, i) => {
-        assert.deepEqual(cards[i].embeds.map(e => e.image.url), ["attachment://innings.png", "attachment://bowling.png"]);
-        const bowler = inn.bowlers.find(id => inn.stats[id].ballsBowled), st = inn.stats[bowler];
-        assert.ok(cards[i].files[1].description.includes(st.wickets + "-" + st.runsConceded + " in "), "innings " + (i + 1));
-    });
+    for(const [i,inn] of l.match.innings.entries()){
+        assert.equal(cards[i].embeds[0].image.url,"attachment://innings.png");
+        const [bat,bowl,analysis]=cards[i].components[0].components;
+        assert.ok(bat.disabled);
+        const page=(await w.press("1",bowl.custom_id,{message:cards[i]})).updated;
+        assert.equal(page.files[0].name,"bowling.png");
+        const bowler=inn.bowlers.find(id=>inn.stats[id].ballsBowled),st=inn.stats[bowler];
+        assert.ok(page.files[0].description.includes(st.wickets+"-"+st.runsConceded+" in "));
+        assert.equal((await w.press("1",analysis.custom_id,{message:page})).updated.files[0].name,"analysis.png");
+    }
     const at = w.channel.all.findIndex(m => names(m)[0] === "result.png");
     assert.equal(w.channel.all.indexOf(cards[1]), at - 1, "the second innings comes just before the result");
 });
