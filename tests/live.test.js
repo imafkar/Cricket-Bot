@@ -133,7 +133,12 @@ test("a sixth-ball wicket leaves both cards in chat and opens a clean over",asyn
     batter.role="bowl";
     await w.pick(batter.id,2);
     await w.pick(bowler.id,2);
-    await until(()=>l.match.choice && snapshot(w,l)?.files?.[0]?.name==="live.png");
+    await until(()=>l.match.choice && snapshot(w,l)?.components?.[0]?.components[0]?.custom_id.startsWith("ch:"));
+    assert.deepEqual(new Set(w.channel.last().allowedMentions.users),new Set([l.captainA,l.captainB]));
+    await w.say(l.captainA,"-next <@"+l.match.choice.tasks.find(t=>t.kind==="batter").options[0]+">");
+    await flow.showCard(l);
+    assert.deepEqual(snapshot(w,l).allowedMentions.users,[]);
+    assert.equal(snapshot(w,l).content,"<@"+l.captainB+">");
     const messages=[...w.channel.live.values()];
     const recaps=messages.filter(m=>m.files?.[0]?.name==="over.png");
     assert.equal(recaps.length,1);
@@ -146,6 +151,46 @@ test("a sixth-ball wicket leaves both cards in chat and opens a clean over",asyn
     assert.doesNotMatch(snapshot(w,l).files[0].description,/last over/i);
     assert.notEqual(l.cardId,recap.id);
 });
+test("returning strikers get a new ping without pinging the unchanged bowler",async()=>{
+    const {w,l,inn}=await start();
+    const {striker,nonStriker}=inn;
+    await flow.showCard(l);
+    const old=l.cardId;
+    for (const id of [nonStriker,striker]) {
+        engine.applyBall(l,l.match,{bat:1,bowl:2});
+        await flow.showCard(l);
+        assert.equal(inn.striker,id);
+        assert.deepEqual(w.channel.last().allowedMentions.users,[id]);
+        const posted=l.cardId;
+        assert.notEqual(posted,old);
+        await flow.showCard(l);
+        assert.equal(l.cardId,posted);
+        assert.deepEqual(snapshot(w,l).allowedMentions.users,[]);
+    }
+});
+
+test("both captains can use -next in advance and skip the sixth-ball wicket menus",async()=>{
+    const {w,l,inn}=await start();
+    const nextBat=engine.availableBatters(inn).at(-1);
+    const nextBowl=engine.availableBowlers(inn).at(-1);
+    await w.say(nextBat,"-next <@"+nextBat+">");
+    assert.equal(inn.nextBatter,null);
+    await w.say(l.captainA,"-next <@"+nextBat+">");
+    await w.say(l.captainB,"-next <@"+nextBowl+">");
+    assert.equal(inn.nextBatter,nextBat);
+    assert.equal(inn.nextBowler,nextBowl);
+    for(let i=0;i<5;i++) engine.applyBall(l,l.match,{bat:2,bowl:5});
+    l.teamA.find(p=>p.id===inn.striker).role="bowl";
+    await w.pick(inn.striker,2);
+    await w.pick(inn.bowler,2);
+    await until(()=>l.match.nextAt);
+    assert.equal(inn.nonStriker,nextBat);
+    assert.equal(inn.bowler,nextBowl);
+    assert.equal(inn.nextBatter,null);
+    assert.equal(inn.nextBowler,null);
+    assert.ok(!l.match.choice);
+});
+
 test("an over shows one to six outcomes, then resets on the next delivery",async()=>{
     const {w,l,inn}=await start();
     flow.clearTimers(l);

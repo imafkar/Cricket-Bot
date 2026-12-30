@@ -374,8 +374,7 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
     const recent = match.scout ??= {};
     for (const [id, pick] of [[batterId, bat], [bowlerId, bowl]]) {
         const list = recent[id] ??= [];
-        list.push({pick, runs, drop:catchResult?.caught === false,
-            ...(out ? {wicket:{batterId, how:event.wicket.how, runs:bs.runs}} : {})});
+        list.push({pick});
         if (list.length > 6) list.shift();
     }
     inn.worm.push({ s: inn.score, w: out ? 1 : 0, bowlerId });

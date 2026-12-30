@@ -39,13 +39,15 @@ Without graphics or Attach Files, the same facts appear as text. For that text v
 
 Wicket cards show the dismissed player’s Discord avatar with a gold ring and team badge, alongside their score and dismissal. Bots and unavailable photos use the team crest. [Preview the mobile wicket cards](samples/wicket-pfp-preview.png).
 
-**-scout** and **-scout @player** show the player’s last six completed picks in the current innings publicly in the match channel. Both Scout views include batting figures (runs, balls, strike rate) or bowling figures (wickets, runs conceded, overs, economy). **OUT** marks a batting dismissal and **W** marks a bowling wicket. The history resets each innings and the command stops at full time.
+**-scout** and **-scout @player** show the player’s last six completed picks in the current innings publicly in the match channel. Both Scout views include batting figures (runs, balls, strike rate) or bowling figures (wickets, runs conceded, overs, economy). Each timeline shows only that player’s picks. Dismissal and wicket numbers appear separately. The history resets each innings and the command stops at full time.
 
-The **Scout button** opens a private Discord embed for the current striker or bowler. It shows their opponent’s last six resolved picks in the current innings. See **-help scout** or the [mobile guide](COMMANDS.md#scout).
+Anyone in the match channel can tap **Scout** for a private view of the last six completed picks each for the current striker and bowler this innings. See **-help scout** or the [mobile guide](COMMANDS.md#scout).
 
 Open **-sb** for separate [batting](samples/innings.png) and [bowling](samples/bowling.png) pages. Each horizontal bar shows runs in an over. A white dot marks a wicket, with a number for multiple wickets. The bowling chart shows the leading bowler's overs. The [match summary](samples/result.png) pairs each batting side with the opposing bowlers.
 
 ![A wicket](samples/wicket.png)
+
+Both captains can use **-next @player** (alias **-np**) to queue a batter or bowler. Each captain gets a ping when a selection is needed, and a batter gets a new ping on returning to strike.
 
 Wicket banners stay in chat. Each completed over gets one permanent scoreboard with all six deliveries and the finishing bowler. The next live card starts with empty delivery boxes. The bot draws a wicket card locally. If the renderer fails, it attaches a bundled W thumbnail beside the dismissal. With CRICKET_TEXT_ONLY=1 or no attachment permission, it uses text. To add your own GIFs underneath, save them in **assets/gifs/** as **caught.gif**, **keeper.gif** (caught by the keeper) or **bowled.gif**, then restart. They must be files. A tenor.com link opens a web page, so Discord can't show it as an image.
 

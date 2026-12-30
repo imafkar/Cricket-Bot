@@ -58,6 +58,33 @@ async function announce(lobby, card) {
 // THE LIVE CARD
 // ------------------------------------
 
+// Capture the assignment before rendering. Keep an uninterrupted batting or
+// bowling turn across temporary menus, but notify again after a change of strike.
+function cardNotifications(match, previous) {
+    const striker = engine.cur(match).striker;
+    const choice = match.choice?.id;
+    const backup = match.backup;
+    const catcher = match.ball?.phase === "CATCH" && match.ball.fielderId;
+    const ball = match.ball?.id;
+    const current = new Set();
+    if (choice || catcher) {
+        for (const key of previous) if (key.startsWith("play:")) current.add(key);
+    }
+    return content => {
+        const users = [];
+        for (const [,id] of content.matchAll(/<@!?(\d+)>/g)) {
+            let key;
+            if (choice) key = `choice:${choice}:${id}`;
+            else if (backup) key = `backup:${id}`;
+            else if (catcher === id) key = `catch:${ball}:${id}`;
+            else key = `play:${id === striker ? "bat" : "bowl"}:${id}`;
+            if (!previous.has(key) && !current.has(key)) users.push(id);
+            current.add(key);
+        }
+        return {current,users};
+    };
+}
+
 /** Card updates run one at a time, and an update that is already out of date is skipped. */
 function showCard(lobby, { fresh = false } = {}) {
     const r = rt(lobby), turn = ++r.draws;
@@ -65,22 +92,27 @@ function showCard(lobby, { fresh = false } = {}) {
         if (!["LIVE", "PAUSED"].includes(lobby.match?.status) || !store.isCurrent(lobby)) return true;
         if (!fresh && turn !== r.draws && lobby.cardId) return true;
         const match = lobby.match;
+        const notifications = cardNotifications(match,r.pinged);
         const payload = await views.matchCard(lobby,discord.canAttach(lobby));
         if (!store.isCurrent(lobby) || lobby.match !== match || !["LIVE","PAUSED"].includes(match.status)) return true;
         if (!fresh && turn !== r.draws && lobby.cardId) return true;
-        const deliver = id => discord.liveCard(lobby, id, payload, r, () => views.matchCard(lobby,false));
+        const deliver = id => discord.liveCard(lobby, id, payload, r, () => ({
+            ...views.matchCard(lobby,false), allowedMentions:payload.allowedMentions
+        }));
         // Edits don't notify anyone, so somebody who is newly needed gets a new card.
-        const mentioned = payload.content.match(/\d+/g) || [];
-        const unseen = mentioned.some(id => !r.pinged.has(id));
-        payload.allowedMentions={parse:[],users:mentioned.filter(id=>!r.pinged.has(id))};
-        if (lobby.cardId && !fresh && !unseen && r.chatter < config.REPOST_AFTER_MESSAGES) {
-            if (await deliver(lobby.cardId)) return true;
+        const {current,users} = notifications(payload.content);
+        payload.allowedMentions={parse:[],users};
+        if (lobby.cardId && !fresh && !users.length && r.chatter < config.REPOST_AFTER_MESSAGES) {
+            if (await deliver(lobby.cardId)) {
+                r.pinged = current;
+                return true;
+            }
         }
         const old = lobby.cardId;
         const sent = await deliver(null);
         if (!sent) return false;
         lobby.cardId = sent.id;
-        for (const id of mentioned) r.pinged.add(id);
+        r.pinged = current;
         r.chatter = 0;
         if (old) await discord.remove(lobby, old);
         store.save(lobby);
@@ -493,6 +525,7 @@ async function timeUp(lobby, ball) {
     match.idle = missed.length === people ? match.idle + 1 : 0;
 
     const inn = engine.cur(match);
+    const nominated = inn.nextBatter;
     const result = engine.applyAfk(lobby, match, missed);
     inn.note = result.notes.map(n => safe(n.text, 200)).join("\n");
     const posts = [];
@@ -515,6 +548,8 @@ async function timeUp(lobby, ball) {
         return pause(lobby);
     }
     const wanted=inn.replacing&&!inn.blocked?[{kind:"bowler"}]:[];
+    if (result.wicket && result.incoming && result.incoming !== nominated)
+        wanted.push({kind:"batter",replaces:result.incoming});
     await wrapUp(lobby, { posts,wanted, inningsEnd: result.inningsEnd, fresh: result.changed });
 }
 

@@ -13,7 +13,7 @@ You have 30 seconds to pick privately on the card or by DM if enabled. Invalid s
 - A bowler normally chooses 1-6. Two successive credited wickets unlock 0 for that bowler's next delivery, even across overs. Matching 0 always means bowled. A wicketless delivery or completed hat-trick resets the streak.
 - Odd runs swap ends. Six legal balls complete an over and swap ends again. The chase ends as soon as the target is reached. Otherwise the innings ends at the overs or wicket limit.
 
-**-scout @player** shows the channel that player’s last six completed picks and wicket numbers this innings. Use **-scout** for yourself. The **Scout button** gives the striker and bowler a private view of their opponent’s last six completed picks and outcomes this innings. The window carries across overs and excludes the current delivery. Only players choosing manually can use it. The normal timer continues. See [Scout examples](COMMANDS.md#scout).
+**-scout @player** shows the channel that player’s last six completed picks and wicket numbers this innings. Use **-scout** for yourself. Anyone in the channel can tap **Scout** for a private view of the last six completed picks each for the current striker and bowler this innings. The window carries across overs and excludes the current delivery. The normal timer continues. See [Scout examples](COMMANDS.md#scout).
 
 ## Roles and protection
 

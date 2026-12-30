@@ -46,7 +46,7 @@ const handlers = {
         const kind = captainOf(lobby, inn.batting) === user.id ? "bat" : captainOf(lobby, inn.bowling) === user.id ? "bowl" : null;
         if (!kind) return notice(message, "Only the two captains can choose who's next.");
         const target = findTarget(lobby, args.join(" "), { numbers: true });
-        if (!target) return notice(message, `Use \`-np @player\` to choose your next ${kind === "bat" ? "batter" : "bowler"}, or press **Captain** on the match card.`);
+        if (!target) return notice(message, `Use \`-next @player\` to choose your next ${kind === "bat" ? "batter" : "bowler"}, or tap the cap on the match card.`);
         const result = actions.nominate(lobby, user, kind, target.id);
         if (result.error) return notice(message, result.error);
         return send(message, `👑 ${views.tag(target)} will ${kind === "bat" ? "bat next" : "bowl the next over"}.`);

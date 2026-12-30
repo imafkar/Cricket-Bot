@@ -100,7 +100,7 @@ const groups = {
     },
     async mt(i, [action], { lobby, user }) {
         if (!lobby?.match) return whisper(i, NO_GAME);
-        if (action === "scout") return whisper(i, require("../utils/scout")(lobby, user.id));
+        if (action === "scout") return whisper(i, require("../utils/scout")(lobby));
         if(action==="ready")return require("./team").ready(lobby,user.id,txt=>whisper(i,txt));
         if(action==="history"){
             const info=flow.options(lobby,user.id);

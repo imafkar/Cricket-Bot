@@ -155,7 +155,7 @@ The keeper never bowls. Nobody bowls two overs in a row in team games. Short squ
         label: "During a match", emoji: "🎯", hint: "Buttons, live card and captain calls",
         text: `**Match card** · Tap **0** to defend or **1–6** to play or bowl. **4** is cyan and **6** is gold. Plain digits work the same if icons are unavailable.
 
-**Top row** · The **cap** opens private nominations, subs and the break. **Score** (stumps) opens a private scorecard. **Scout** shows your opponent’s last six completed picks. See \`-help scout\`. After each innings, batting and bowling are shown together. **Analysis** opens the run chart.
+**Top row** · The **cap** opens private nominations, subs and the break. **Score** (stumps) opens a private scorecard. **Scout** shows everyone the last six picks for both striker and bowler. See \`-help scout\`. After each innings, batting and bowling are shown together. **Analysis** opens the run chart.
 
 **Wickets** · The card shows the batter’s Discord photo, runs, balls, strike rate and dismissal. Bots and missing photos use the team crest.
 
@@ -168,25 +168,20 @@ The keeper never bowls. Nobody bowls two overs in a row in team games. Short squ
 \`-auto @player\`  host or admin, practice games only
 
 **Captains**
-\`-np @player\`  choose the next batter or bowler. ★ marks the suggested bowler
+\`-next @player\`  queue your next batter or bowler in advance. \`-np\` also works.
 \`-pass 2\`  give captaincy to a teammate
 \`-break\`  one 60 second pause
 \`-ff\`  forfeit
 
-Captains get 45 seconds for opening choices and 20 seconds later. After two missed prompts the bot stops asking for that innings. Use **the cap** or \`-np\` to take part again.`
+Captains get a ping when a choice is needed (45 seconds for openers, 20 seconds later). Batters get pinged when they return to strike. After two missed prompts the bot stops asking for that innings. Use **the cap** or \`-np\` to take part again.`
     },
     scout: {
-        label: "Scout", emoji: "🔎", hint: "Read your opponent’s last six picks",
-        text: `**Public report** · Use \`-scout\` for yourself or \`-scout @player\` for someone else. The channel sees their last six completed picks this innings. **OUT** marks a dismissal when batting and **W** marks a wicket taken when bowling. Batters show runs, balls and strike rate. Bowlers show wickets, runs conceded, overs and economy. Wicket numbers cover the whole innings. It resets when the teams switch sides.
+        label: "Scout", emoji: "🔎", hint: "See the striker’s and bowler’s picks",
+        text: `**Public report** · Use \`-scout\` for yourself or \`-scout @player\` for someone else. The channel sees their last six completed picks this innings. Batters show runs, balls and strike rate. Bowlers show wickets, runs conceded, overs and economy. Wicket numbers cover the whole innings. It resets when the teams switch sides.
 
-**Tap Scout on the live keypad.** Only you see the report. The striker sees the current bowler’s numbers. The bowler sees the striker’s shots. You must be playing manually.
+**Tap Scout on the live keypad.** Anyone in the channel can see the last six completed picks each for the current striker and bowler this innings. Only you see your reply.
 
-**Read each pair from left to right**
-• **2 → 4** · the bowler picked 2 and conceded 4 runs.
-• **4 → W** · a wicket on 4. See the dismissed batter, score and dismissal below.
-• **6 → 3↓** · a dropped six earned three runs.
-
-Read across each row, oldest first. The report counts up to six completed deliveries by that opponent this innings, even across overs. **Most used** includes ties. Plain digits replace unavailable number emojis.
+Each row shows only the numbers that player chose, oldest first. A bowler who chose 2 when the batter scored 4 shows 2. Wicket numbers appear separately below.
 
 Current picks stay hidden. Scout does not pause the timer. Tap again for a fresh report. During a catch the selected fielder has a separate **History** button.`
     },
@@ -335,7 +330,7 @@ See your own place with **-stats → Server rankings**.`
         text: `**Start** · \`-c\` \`-quick\` \`-duel\` \`-sprint\` \`-chase\` \`-cup\` \`-rematch\`
 **Lobby** · \`-j\` \`-l\` \`-switch\` \`-pl\` \`-so\` \`-fill\` \`-ab\` \`-diff\` \`-shuffle\` \`-swap\` \`-kick\` \`-a\` \`-cc\` \`-ch\` \`-ctn\` \`-abb\` \`-dm\` \`-hltma\` \`-toss\` \`-start\` \`-yeet\`
 **Match** · \`-live\` \`-sb\` \`-analysis\` \`-raw\` \`-auto\` \`-ready\` \`-ff\`
-**Captain** · \`-order\` \`-rotation\` \`-np\` \`-pass\` \`-vc\` \`-acting\` \`-sub\` \`-break\`
+**Captain** · \`-order\` \`-rotation\` \`-next\` \`-pass\` \`-vc\` \`-acting\` \`-sub\` \`-break\`
 **Stats** · \`-stats\` \`-scout\` \`-lb\` \`-season\` \`-h2h\` \`-records\` \`-history\`
 **Other** · \`-help\` \`-ping\`
 
@@ -373,7 +368,7 @@ const TOPICS = {
     host: "lobby c create j join l leave switch so overs fill ab diff shuffle swap kick a role roles cc ch ctn abb dm pl hltma start yeet settings",
     captain: "toss t order rotation lineup lineups quota quotas bowling captaincy",
     scout: "scouting picks report opponent",
-    match: "live sb scoreboard analysis raw auto np pass ff forfeit",
+    match: "live sb scoreboard analysis raw auto next np pass ff forfeit",
     team: "sub subs vc acting break deputy",
     afk: "ready cooldown cooldowns pause",
     modes: "duel sprint chase rematch bots difficulty mode",

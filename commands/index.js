@@ -21,7 +21,7 @@ const TABLE = [
     [["a", "role"], lobby.role, true], [["cc", "captain"], lobby.captain, true], [["ctn","abb"], lobby.rename, true],
     [["ch"], lobby.host, true], [["dm"], lobby.dm, true], [["hltma"], lobby.timeLeft, true],
     [["t", "toss"], lobby.toss, true], [["s", "start"], lobby.start, true], [["yeet"], lobby.yeet, true],
-    [["scout"], match.scout], [["live"], match.live, true], [["sb", "scoreboard"], match.scorecard], [["np"], match.next, true],
+    [["scout"], match.scout], [["live"], match.live, true], [["sb", "scoreboard"], match.scorecard], [["next","np"], match.next, true],
     [["auto"], match.auto, true], [["ff", "forfeit"], match.forfeit, true], [["rematch"], match.rematch], [["raw"], match.raw],
     [["stats","profile"], records.stats], [["lb", "leaderboard"], records.leaderboard], [["history"], records.history]
 ];

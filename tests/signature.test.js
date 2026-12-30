@@ -88,7 +88,7 @@ test("mobile lobby, coin faces, live keypad, catches, help and scorecard use the
     assert.ok(help.components[0].components[0].options.every(o=>o.emoji?.id));
 });
 
-test("Scout is private, bounded and excludes unresolved picks and other innings",async t=>{
+test("Scout privately shows everyone both players’ completed picks this innings",async t=>{
     const w=world();
     await w.say("1","-c");
     const l=w.lobby();
@@ -101,25 +101,26 @@ test("Scout is private, bounded and excludes unresolved picks and other innings"
     const turn=()=>{m.ball={id:10,phase:"BALL",bat:6,bowl:5,deadline:Date.now()+30000};};
     turn();
     const empty=await open(first);
-    assert.match(empty.embeds[0].description,/No completed/);
+    assert.equal(empty.embeds.length,2);
+    for(const card of empty.embeds) assert.match(card.description,/No completed/);
     assert.equal(empty.files,undefined);
-    assert.match((await open(inn.nonStriker)).content,/current batter/);
+    assert.deepEqual((await open(inn.nonStriker)).embeds,empty.embeds);
     m.ball=null;
     engine.applyBall(l,m,{bat:4,bowl:4,catchResult:{caught:true,fielderId:bowler}});
     engine.applyBall(l,m,{bat:6,bowl:6,catchResult:{caught:false,fielderId:bowler}});
     engine.applyBall(l,m,{bat:2,bowl:3});
     turn();
     const deadline=m.ball.deadline;
-    const plain=(await open(inn.striker)).embeds[0];
+    const plain=(await open(inn.striker)).embeds[1];
     assert.match(plain.title,/Bowler/);
-    assert.match(plain.description,/Caught/);
-    assert.match(plain.description,/3↓/);
-    assert.match(plain.description,/`4`/);
+    assert.ok(plain.description.includes("**Last 3 picks**\n`4` `6` `3`\n"));
+    assert.doesNotMatch(plain.description,/→|↓|Caught|Most used/);
     signature.useEmojis(pack);
-    const report=(await open(inn.striker)).embeds[0];
+    const [batter,report]=(await open(inn.striker)).embeds;
     assert.match(report.description,/<:mw05_4:/);
     assert.doesNotMatch(report.description,/mw05_5/);
-    const batter=(await open(bowler)).embeds[0];
+    for(const id of ["999", first, inn.nonStriker, bowler])
+        assert.deepEqual((await open(id)).embeds,[batter,report]);
     assert.match(batter.title,/Batter/);
     assert.match(batter.description,/mw05_2/);
     assert.doesNotMatch(batter.description,/mw05_6/);
@@ -133,10 +134,12 @@ test("Scout is private, bounded and excludes unresolved picks and other innings"
     engine.applyBall(l,m,{bat:2,bowl:1});
     assert.equal(m.scout[bowler].length,6);
     turn();
-    const recent=(await open(inn.striker)).embeds[0].description;
+    const recent=(await open(inn.striker)).embeds[1].description;
     assert.doesNotMatch(recent.split("**Wickets taken on**")[0],/Caught|mw05_4/);
     assert.match(recent,/Wickets taken on\*\*\n<:mw05_4:/);
-    assert.match(recent,/4×/);
+    const timeline=recent.split("**Last 6 picks**\n")[1].split("\n")[0];
+    assert.equal(timeline.split(" ").length,6);
+    assert.doesNotMatch(timeline,/→|↓/);
     engine.advance(l,m);
     assert.equal(m.scout,undefined);
 });

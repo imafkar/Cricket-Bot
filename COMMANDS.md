@@ -61,13 +61,13 @@ The banner shows the dismissed batter’s Discord avatar with a small team badge
 
 ### Scout
 
-**Public report** · Use `-scout` for yourself or `-scout @player` with a Discord mention. The channel sees the player’s last six completed picks this innings, oldest first. Batters show runs, balls faced and strike rate. Bowlers show wickets, runs conceded, overs and economy. The batting side shows shots with **OUT** next to a dismissal. The bowling side shows deliveries with **W** next to each wicket. The breakdown counts wickets by number for this innings, even outside the last six. The command resets each innings and stops when the match ends.
+**Public report** · Use `-scout` for yourself or `-scout @player` with a Discord mention. The channel sees the player’s last six completed picks this innings, oldest first. Batters show runs, balls faced and strike rate. Bowlers show wickets, runs conceded, overs and economy. Dismissal and wicket numbers appear separately below the picks. The breakdown counts wickets by number for this innings, even outside the last six. The command resets each innings and stops when the match ends.
 
-Tap **Scout** during a normal delivery or the countdown. The striker sees the current bowler’s last six completed bowling picks. The bowler sees the striker’s last six completed shots. Only the two active players playing manually can open their own private reports. Tap again to refresh. The timer keeps running.
+Tap **Scout** during a normal delivery or the countdown. Anyone in the channel, including spectators, can see the last six completed picks each for the current striker and bowler this innings. Each reply is private to whoever tapped. Tap again to refresh. The timer keeps running.
 
-Read each row from left to right, oldest first. Each numbered emoji is followed by the outcome. In the bowler report **2 → 4** means the bowler chose 2 and conceded 4. **6 → 3↓** means a dropped six scored three. **4 → W** means a wicket on 4. The report lists each wicket in that window with the dismissed batter, score and dismissal. Most-used picks include ties. Plain digits work when emojis are unavailable.
+Read each row from left to right, oldest first. Each emoji shows the number that player chose. If the bowler picks 2 and the batter scores 4, the bowling row shows 2. Plain digits replace unavailable emojis.
 
-The window follows each opponent across overs. It starts fresh for substitutes and each new innings. Unfinished balls, AFK replays and secret catch picks never appear. During catches the designated fielder uses **History** instead. See **-help scout** in Discord.
+The window follows each player across overs. It starts fresh for substitutes and each new innings. Unfinished balls, AFK replays and secret catch picks never appear. During catches the designated fielder uses **History** instead. See **-help scout** in Discord.
 
 ## Captain controls and live play
 
@@ -76,7 +76,7 @@ The window follows each opponent across overs. It starts fresh for substitutes a
 | `-order 3 1 4 2` | Before play, list every teammate once. The first player takes strike |
 | `-rotation 7 8` | Before play, set a repeating sequence of 2–20 eligible bowlers. Keep neighbours distinct including the wrap |
 | `-order auto`, `-rotation auto` | Clear the corresponding plan and restore prompts |
-| `-np @player` | Nominate the next batter or bowler during play, overriding one turn |
+| `-next @player` or `-np @player` | Queue one eligible teammate for the next batting vacancy or the next over. The bot detects your side. Repeat to replace your pick. |
 | `-pass 2` | Transfer your captaincy to a teammate. A bot captain delegates choices to the engine |
 | `-live` | Repost the current card or resume after a pause |
 | `-auto` | Toggle autopilot. Hosts can use `-auto @player` in practice outside a cup |
@@ -88,7 +88,9 @@ The window follows each opponent across overs. It starts fresh for substitutes a
 | `-ff` | Captain confirms a forfeit |
 | `-sb`, `-analysis`, `-raw` | Open scorecards, see the run chart or export CSV |
 
-Without a plan, a captain gets dropdowns for opening selections and subsequent changes. The default timeouts are 45 seconds for opening choices and 20 seconds for later changes. Two missed prompts skip further automatic questions that innings. Use the Captain button or **-np** to take part again. Players have 30 seconds per pick by default.
+Both captains can use `-next` independently. A valid pick skips that side’s next dropdown. If a single-player choice is already open for your side, the command answers it immediately. A saved order or rotation still applies afterwards.
+
+The bot pings the relevant captain whenever a dropdown needs an answer, including both captains if a wicket falls on the last ball of an over and both choices are open. A batter gets a fresh ping on returning to strike. Card edits and countdown refreshes do not repeat the ping. The default timeouts are 45 seconds for opening choices and 20 seconds for later changes. Two missed prompts skip further automatic questions that innings. Use the Captain button or **-np** to take part again. Players have 30 seconds per pick by default.
 
 ## Cups
 

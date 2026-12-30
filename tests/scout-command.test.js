@@ -25,15 +25,14 @@ test("public Scout only shows resolved picks in the current channel and innings"
     assert.match(report.title,/Bowling/);
     assert.match(report.description,/1 wicket for 3 runs\*\*\n0\.2 ov · Econ 9\.00/);
     assert.ok(report.description.endsWith("**Wickets taken on**\n`4`"));
-    assert.ok(report.description.includes("`4`**W**"));
-    assert.ok(report.description.includes("`6`"));
+    assert.ok(report.description.includes("**Last 2 picks**\n`4` `6`\n"));
     assert.doesNotMatch(report.description,/`[25]`/);
     await w.say(striker,"-scout");
     const bat=w.channel.last().embeds[0];
     assert.match(bat.title,/Batting/);
     assert.match(bat.description,/0 runs off 1 ball\*\* · SR 0\.00/);
     assert.ok(bat.description.endsWith("**Dismissed on**\n`4`"));
-    assert.ok(bat.description.includes("`4`**OUT**"));
+    assert.ok(bat.description.includes("**Last 1 pick**\n`4`\n"));
     await w.say("99","-scout");
     assert.match(w.channel.last().content,/isn't in this match/);
     m.ball=null;
