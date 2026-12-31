@@ -1,5 +1,18 @@
 # Unreleased
 
+- Group compatible final cards during simultaneous finishes and open their analysis privately. Preserve the image files and order. Reuse an eligible tapped message for the final over, skip stale updates at the innings change and defer lower-priority cleanup.
+
+- Enforced the match cap for starts, resumes, cups, Super Overs and restart recovery. Timed breaks keep their slot. Saved overflow retries automatically.
+- Paced ordinary messages, prioritized active turns and added queue diagnostics to **-performance**. Added **-help capacity**.
+
+- Cards are sent as lossless WebP: the same pixels in less time and smaller files. Set MW_IMAGE_FORMAT=png to go back to PNG. A card that cannot be made as WebP falls back to PNG by itself.
+- Avatars are reused for 10 minutes. Old live cards are deleted in the background, and innings-break and result cards are drawn while earlier cards are being sent. The order of messages is unchanged.
+- A crashed image worker is replaced automatically. Match cards are drawn before stats and leaderboards.
+- Old cards are deleted through the last button tap, which doesn't use the bot's request limit. From 100 live matches (QUIET_COUNTDOWN_AT) the countdown stays on the old card, and the next card and its ping arrive when the buttons open. See [performance](PERFORMANCE.md).
+- Added **-performance** for the bot's owner. The figures arrive by DM. Details shows p95 and p99 timings, cache usage, REST activity and recent issues.
+- Scorecard and history interactions acknowledge before rendering. Live cards get priority for both rendering and upload. Identical scoreboard and profile requests share work. Stale queued renders can be discarded. Channels without Attach Files skip wicket, retirement and over images.
+- Indexed per-server match history and added load tests for simultaneous innings changes, natural results, mixed requests and sustained play.
+
 - Replaced outcome-based season ratings with signed, role-adjusted impact. Added batting and bowling tables, qualification, six profile pages and an additive SQLite migration. See [season rankings](RANKINGS.md).
 
 - Added role-based protection, progressive repeat penalties, defensive zeros, hat-trick bowling, half-run drops and private catch history.

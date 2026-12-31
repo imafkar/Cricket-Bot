@@ -13,7 +13,7 @@ Hand cricket for Discord. Each channel hosts its own game. Players pick privatel
 Use Node.js 22.13 or newer. Node 24 is recommended. You need a Discord bot application, its token and a persistent, writable project directory. Run one process for this database.
 
 1. Extract the archive. Open a terminal inside the **Cricketbot** directory containing **package.json**.
-2. Enable **Message Content Intent** on your application's Bot page. Invite the bot to a test server. Grant View Channel, Send Messages and Embed Links. For threads also grant Send Messages in Threads. Attach Files enables PNGs and CSVs. Add Reactions and Read Message History support acknowledgements and message management.
+2. Enable **Message Content Intent** on your application's Bot page. Invite the bot to a test server. Grant View Channel, Send Messages and Embed Links. For threads also grant Send Messages in Threads. Attach Files enables image cards and CSVs. Add Reactions and Read Message History support acknowledgements and message management.
 3. Copy **.env.example** to **.env** and replace the placeholder with your bot token. Keep this file private. A hosting service can supply the DISCORD_TOKEN environment variable instead.
 4. Run the commands below. The first installation needs access to the npm registry. Keep optional dependencies installed for graphics.
 
@@ -47,7 +47,7 @@ Open **-sb** for separate [batting](samples/innings.png) and [bowling](samples/b
 
 ![A wicket](samples/wicket.png)
 
-Both captains can use **-next @player** (alias **-np**) to queue a batter or bowler. Each captain gets a ping when a selection is needed, and a batter gets a new ping on returning to strike.
+Both captains can use the **cap button** or **-next @player** (alias **-np**) to queue a batter or bowler. The bot pings a newly queued human player to get ready, then again when it’s their turn. Repeating the same pick across the menu and commands sends no extra bot ping. Each captain gets a ping when a selection is needed, and a batter gets a new ping on returning to strike.
 
 Wicket banners stay in chat. Each completed over gets one permanent scoreboard with all six deliveries and the finishing bowler. The next live card starts with empty delivery boxes. The bot draws a wicket card locally. If the renderer fails, it attaches a bundled W thumbnail beside the dismissal. With CRICKET_TEXT_ONLY=1 or no attachment permission, it uses text. To add your own GIFs underneath, save them in **assets/gifs/** as **caught.gif**, **keeper.gif** (caught by the keeper) or **bowled.gif**, then restart. They must be files. A tenor.com link opens a web page, so Discord can't show it as an image.
 
@@ -81,8 +81,13 @@ The SQLite file defaults to **database/cricketbot.db**. Store this directory on 
 - Match checkpoints include the active phase. The bot gives a restored turn a fresh countdown. If a card cannot be sent, it retries and then pauses. Fix channel permissions and use **-live**. If saving the final result fails, resuming retries the save.
 - Lobby expiry defaults to 15 minutes. An idle match pauses after eight fully missed turns and normally closes after 30 paused minutes. A pending final save is held for retry. Rematch controls expire after six hours. Saved scorecards stay in history.
 - Set **CRICKET_TEXT_ONLY=1** to disable generated graphics. CSV exports still require Attach Files.
+- The bot owner can use **-performance** → **Details** to check slow operations and upload queues privately. Use **-help performance** for troubleshooting. Cards use lossless WebP by default. Set `MW_IMAGE_FORMAT=png` and restart for PNG. See [PERFORMANCE.md](PERFORMANCE.md) for measured capacity and settings.
 - Adjust timers, bot pace, colours, AFK limits and channel repost thresholds in **config.js**. Restart after changing them. Keep team sizes within the supplied 4–11 role tables.
 
 ## Player cards and leaderboards
 
 Use **-stats** for 15 portrait views and **-lb** for the all-time server MVP and 32 other leaderboards. **-lb overall**, **-lb bat**, **-lb bowl**, **-lb field** and **-lb alr** show career ratings. **-season** keeps yearly results separate. See the [menu guide](COMMANDS.md#leaderboard-menu). Run `node tests/portrait-samples.js` and open [the local gallery](samples/portraits/index.html) to explore both menus with synthetic data.
+
+## Busy servers
+
+Run one bot process per database. The default 200 slots include quick games awaiting their toss and reconnect breaks. An ordinary paused game needs an available slot to resume. Use **-help capacity** or see [request budgets and measurements](PERFORMANCE.md). The server prioritizes live cards and checks queued DM prompts again before sending them. During simultaneous finishes it can send the last over, innings and result in one message. The original images and buttons stay in order. On a grouped message, Analysis opens privately.

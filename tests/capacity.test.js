@@ -102,3 +102,75 @@ test("new games wait politely when every ground is full", async () => {
         }
     } finally { config.MAX_LIVE_MATCHES = limit; }
 });
+
+test("the 201st game cannot resume or start until a slot opens",async t=>{
+    const actions=require("../systems/actions");
+    const w=world();
+    await w.say("1","-duel 1");
+    await w.press("2","lb:join");
+    const l=w.lobby();
+    l.toss={winner:"A",decision:"BAT",stage:"DONE"};
+    await flow.startMatch(l);
+    flow.clearTimers(l);
+    l.match.status="PAUSED";
+    const fillers=[];
+    t.after(async()=>{
+        for(const f of fillers)store.lobbies.delete(f.channelId);
+        await setup.close(l);
+    });
+    for(let n=0;n<200;n++){
+        const f=store.createLobby({channelId:"occupied-"+n});
+        f.match={status:"LIVE"};
+        fillers.push(f);
+    }
+    assert.equal(store.playing(),200);
+    assert.equal(await flow.resume(l),false);
+    assert.equal((await actions.resume(l,{id:"1"})).error,actions.grounds);
+    assert.equal((await flow.startMatch(l)).error,actions.grounds);
+    assert.equal((await flow.startSuperOver(l)).error,actions.grounds);
+    assert.equal(l.match.status,"PAUSED");
+    store.lobbies.delete(fillers.pop().channelId);
+    const results=await Promise.all([flow.resume(l),flow.resume(l)]);
+    assert.deepEqual(results,[true,false]);
+    assert.equal(store.playing(),200);
+    const duration=config.RECONNECT_MS;
+    t.after(()=>{config.RECONNECT_MS=duration;});
+    config.RECONNECT_MS=150;
+    assert.ok(await flow.reconnect(l,"A"));
+    assert.ok(store.full(),"a timed break keeps its place");
+    await until(()=>l.match.status==="LIVE");
+    assert.equal(store.playing(),200);
+});
+
+test("quick reservations and saved overflow respect the configured cap",async t=>{
+    const prev=config.MAX_LIVE_MATCHES;
+    config.MAX_LIVE_MATCHES=1;
+    const quick={channelId:"saved-quick",quick:true};
+    const overflow={channelId:"saved-live",match:{status:"LIVE"}};
+    const other={channelId:"saved-extra",quick:true};
+    t.after(()=>{
+        config.MAX_LIVE_MATCHES=prev;
+        for(const l of [quick,overflow,other])store.lobbies.delete(l.channelId);
+    });
+    store.registerSaved(quick);
+    assert.equal(store.canEnter(quick),true);
+    store.registerSaved(overflow);
+    store.registerSaved(other);
+    assert.equal(overflow.match.status,"PAUSED");
+    assert.ok(other.waitingForSlot);
+    assert.equal(store.playing(),1);
+    assert.equal(store.canEnter(overflow),false);
+    store.lobbies.delete(quick.channelId);
+    assert.equal(store.canEnter(overflow),true);
+});
+
+test("message budget gives live traffic priority and enforces a rolling window",async()=>{
+    const {MessageBudget}=require("../systems/traffic");
+    const {LIVE,BROWSE}=require("../utils/priority");
+    const gate=new MessageBudget(2,50),sent=[];
+    const enqueue=(name,p)=>gate.run(()=>sent.push({name,at:performance.now()}),p);
+    await Promise.all([enqueue("first"),enqueue("second"),enqueue("profile",BROWSE),enqueue("live",LIVE),enqueue("next",LIVE)]);
+    assert.deepEqual(sent.map(x=>x.name),["first","second","live","next","profile"]);
+    for(let i=2;i<sent.length;i++)assert.ok(sent[i].at-sent[i-2].at>=49);
+    assert.equal(gate.queue.length,0);
+});

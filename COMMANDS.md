@@ -53,7 +53,7 @@ Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favour
 
 The gold toss coin shows **MW** for Heads and **T** for Tails. A bat with a red ball marks batting. The white seamed ball marks bowling. During play the MW cap opens captain controls and the stumps open **Score**. The numbered balls use cyan for **4** and gold for **6**. Plain digits work exactly the same when custom emojis are unavailable.
 
-The first row holds **0** (defence), the **cap**, **Score** and **Scout**. The next two rows hold **1–3** and **4–6**. The **cap** opens private nominations, substitution invites and a 60-second reconnect break. A star marks the default bowler. **Score** opens a private scorecard. Completed overs and wickets remain in chat. The end-of-innings message shows the batting and bowling cards together. **Analysis** switches it to the run chart for everyone, and **Scorecard** switches back. The full scorecard groups batting and bowling by team, with Team A first, Team B second and analysis, player stats and any Super Over last. Use **-history** for older scorecards.
+The first row holds **0** (defence), the **cap**, **Score** and **Scout**. The next two rows hold **1–3** and **4–6**. The **cap** opens private nominations, substitution invites and a 60-second reconnect break. A star marks the default bowler. **Score** opens a private scorecard. Completed overs and wickets remain in chat. The end-of-innings message shows the batting and bowling cards together. **Analysis** switches a standalone panel to the run chart, and **Scorecard** switches back. When the panel shares a message with the last over or result, **Analysis** opens privately so it cannot replace the highlights. The full scorecard groups batting and bowling by team, with Team A first, Team B second and analysis, player stats and any Super Over last. Use **-history** for older scorecards.
 
 ### Wicket cards
 
@@ -88,7 +88,9 @@ The window follows each player across overs. It starts fresh for substitutes and
 | `-ff` | Captain confirms a forfeit |
 | `-sb`, `-analysis`, `-raw` | Open scorecards, see the run chart or export CSV |
 
-Both captains can use `-next` independently. A valid pick skips that side’s next dropdown. If a single-player choice is already open for your side, the command answers it immediately. A saved order or rotation still applies afterwards.
+Both captains can use the **cap**, `-next` or `-np` independently. A valid advance pick skips that side’s next dropdown. A saved order or rotation still applies afterwards.
+
+The cap menu stays private. A new advance selection sends the human player a **Get ready!** mention in the match channel. Repeating the same selection through any of the three controls sends no further bot ping. Switching players alerts only the replacement. The live card still pings the player when they need to pick. Answering an open selection prompt skips the advance alert.
 
 The bot pings the relevant captain whenever a dropdown needs an answer, including both captains if a wicket falls on the last ball of an over and both choices are open. A batter gets a fresh ping on returning to strike. Card edits and countdown refreshes do not repeat the ping. The default timeouts are 45 seconds for opening choices and 20 seconds for later changes. Two missed prompts skip further automatic questions that innings. Use the Captain button or **-np** to take part again. Players have 30 seconds per pick by default.
 
@@ -154,3 +156,11 @@ Equal all-time totals share a place. Server rankings always exclude practice. MV
 All six sections use all-time ranked matches on this server. Catch conversion needs five chances. Bowling average and strike rate need three wickets. Pressure covers tracked 11v11 T20s. Set wickets count batters dismissed on 30 or more. Use **-lb field** for adjusted fielding performance or **-lb catchrate** for raw conversion. **-lb alr** weighs batting and bowling equally across roles. Use **-season** separately for annual rankings. Practice games never count towards the leaderboards.
 
 This game has no run-outs, stumpings or adjudicated team fair-play award. Dot balls and maidens stay off the profile. See the [signed performance trial](tests/penalty-250k.md) for the comparison behind the scoring rules.
+
+## Bot owner
+
+**-performance** sends the bot's owner a private card with live matches, Discord requests, image workers, drawing times, CPU and memory. For an app owned by a team, only the team's owner can use it. Press **Details** for render and upload queues, database and image timings, avatar reuse, REST traffic and the five most recent issues. **Refresh** stays on the current page. Use **-help performance** for troubleshooting.
+
+## When all grounds are full
+
+Use **-help capacity**. The default limit is 200 slots per bot process. Quick tosses and 60-second reconnect breaks reserve their places. An ordinary pause frees the place. If the limit has been reached, **Resume** and **-live** leave the current turn paused. Retry when a game finishes, within the existing pause timeout. Overflow from a restart retries automatically. **-performance** shows occupied slots, including reservations. Its **Details** page reports message queue depth and wait times.

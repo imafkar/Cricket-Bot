@@ -254,7 +254,7 @@ test("target chases and standalone Super Overs complete as practice games",async
         if (l.mode==="sprint") assert.equal(l.match.maxWickets,2);
         else assert.equal(l.match.target,12);
         assert.ok(db.getMatch("guild",l.matchId).practice);
-        await until(()=>w.channel.all.some(p=>p.files?.[0]?.name==="result.png"));
+        await until(()=>w.channel.all.some(p=>p.files?.[0]?.name==="result.webp"));
         assert.deepEqual(w.channel.problems,[]);
     }
 });
@@ -290,7 +290,7 @@ test("22 bots have distinct names and keep their aliases and identities on remat
     assert.equal(findTarget(lobby,names[0]).id,bots[0].id);
     const card=normal(views.lobbyCard(lobby));
     check(card);
-    assert.equal(card.files[0].name,"lobby.png");
+    assert.equal(card.files[0].name,"lobby.webp");
     assert.equal(card.files[0].description.match(/ bot\b/g).length,22);
     const text=normal(views.lobbyCard(lobby,false));
     check(text);
@@ -299,7 +299,7 @@ test("22 bots have distinct names and keep their aliases and identities on remat
     await w.say("123","-toss");
     await until(()=>lobby.toss?.decision);
     await w.start("123");
-    await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="result.png"),10000);
+    await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="result.webp"),10000);
     await w.say("123","-rematch");
     assert.deepEqual(allPlayers(w.lobby()).map(p=>p.name),names);
     assert.deepEqual(w.channel.problems,[]);

@@ -155,7 +155,7 @@ The keeper never bowls. Nobody bowls two overs in a row in team games. Short squ
         label: "During a match", emoji: "🎯", hint: "Buttons, live card and captain calls",
         text: `**Match card** · Tap **0** to defend or **1–6** to play or bowl. **4** is cyan and **6** is gold. Plain digits work the same if icons are unavailable.
 
-**Top row** · The **cap** opens private nominations, subs and the break. **Score** (stumps) opens a private scorecard. **Scout** shows everyone the last six picks for both striker and bowler. See \`-help scout\`. After each innings, batting and bowling are shown together. **Analysis** opens the run chart.
+**Top row** · The **cap** opens private nominations, subs and the break. **Score** (stumps) opens a private scorecard. **Scout** shows everyone the last six picks for both striker and bowler. See \`-help scout\`. After each innings, batting and bowling are shown together. **Analysis** opens the run chart. During busy finishes, several cards may share a message. Analysis then opens privately to keep the highlights in chat.
 
 **Wickets** · The card shows the batter’s Discord photo, runs, balls, strike rate and dismissal. Bots and missing photos use the team crest.
 
@@ -168,10 +168,12 @@ The keeper never bowls. Nobody bowls two overs in a row in team games. Short squ
 \`-auto @player\`  host or admin, practice games only
 
 **Captains**
-\`-next @player\`  queue your next batter or bowler in advance. \`-np\` also works.
+\`-next @player\`  queue your next batter or bowler. You can also tap **the cap** or use \`-np\`.
 \`-pass 2\`  give captaincy to a teammate
 \`-break\`  one 60 second pause
 \`-ff\`  forfeit
+
+**Ready-up pings** · A new advance pick gets one heads-up in the channel and another ping when it’s their turn. Picking the same player again is silent. If a choice is already open, only the turn ping applies.
 
 Captains get a ping when a choice is needed (45 seconds for openers, 20 seconds later). Batters get pinged when they return to strike. After two missed prompts the bot stops asking for that innings. Use **the cap** or \`-np\` to take part again.`
     },
@@ -332,7 +334,7 @@ See your own place with **-stats → Server rankings**.`
 **Match** · \`-live\` \`-sb\` \`-analysis\` \`-raw\` \`-auto\` \`-ready\` \`-ff\`
 **Captain** · \`-order\` \`-rotation\` \`-next\` \`-pass\` \`-vc\` \`-acting\` \`-sub\` \`-break\`
 **Stats** · \`-stats\` \`-scout\` \`-lb\` \`-season\` \`-h2h\` \`-records\` \`-history\`
-**Other** · \`-help\` \`-ping\`
+**Other** · \`-help\` \`-ping\` · \`-performance\` (bot owner)
 
 **Long forms** · \`-create\` \`-q\` \`-join\` \`-leave\` \`-lobby\` \`-overs\` \`-difficulty\` \`-role\` \`-captain\` \`-t\` \`-s\` \`-scoreboard\` \`-forfeit\` \`-profile\` \`-leaderboard\` \`-h\`
 
@@ -353,6 +355,12 @@ Type **-help** followed by a topic or command, for example \`-help cup\` or \`-h
 **Bot says it's missing permissions** · It needs View Channel, Send Messages and Embed Links (plus Send Messages in Threads for threads). Attach Files is needed for images and CSVs. Without it you get text.
 
 **No DM turn prompts** · The host turns them on with \`-dm\`, and your DMs must be open. The card buttons always work.
+
+**All grounds full?** · Quick games and 60-second reconnect breaks keep a slot. Other pauses release it. If Resume says the grounds are full, try **-live** again when a slot opens. Saved matches waiting after a restart retry automatically.
+
+**Slow images** · The score stays visible while the image loads. Cards use lossless WebP with PNG fallback. Use the newest card if an old one is still visible.
+
+**Bot owner** · **-performance** sends a private health report. **Details** shows slow requests, image queues, cache use and recent errors. **Refresh** updates the figures.
 
 **Is the bot alive?** · \`-ping\``
     }
@@ -377,7 +385,7 @@ const TOPICS = {
     leaderboards: "lb leaderboard mvp",
     ranking: "rankings season seasons rating ratings",
     commands: "command all list",
-    trouble: "troubleshooting error errors permissions stuck ping help h"
+    trouble: "troubleshooting error errors permissions stuck ping help h performance capacity full grounds"
 };
 const ALIASES = new Map(Object.entries(TOPICS).flatMap(([page, words]) => words.split(" ").map(word => [word, page])));
 

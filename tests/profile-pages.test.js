@@ -30,7 +30,7 @@ test('profile dropdown, scoped details, records, shared ranks and all leaderboar
         const card=(await w.press('100',select.custom_id,{message:initial,values:[value]})).updated
         if(require('../utils/render').available() && process.env.CRICKET_TEXT_ONLY!=='1'){
             const image=card.files[0].attachment
-            assert.deepEqual([image.readUInt32BE(16),image.readUInt32BE(20)],[1200,1980],value)
+            assert.deepEqual(require("./image-size").size(image),[1200,1980],value)
         }
         if(value!=='overview'){
             assert.equal(card.embeds[0].title,topics[value])

@@ -29,7 +29,7 @@ async function play(command, before = () => {}) {
     return { w, l };
 }
 const names = m => (m.files || []).map(f => f.name);
-const pairs = w => w.channel.all.filter(m => names(m).join() === "innings.png,bowling.png");
+const pairs = w => w.channel.all.filter(m => names(m).join() === "innings.webp,bowling.webp");
 
 test("each innings shows batting and bowling together, with analysis a tap away", async () => {
     const { w, l } = await play("-quick 1");
@@ -37,19 +37,19 @@ test("each innings shows batting and bowling together, with analysis a tap away"
     assert.equal(cards.length, 2);
     assert.match(cards[0].embeds[0].title, /need \d+ from 1 over/);
     for(const [i,inn] of l.match.innings.entries()){
-        assert.equal(cards[i].embeds[0].image.url,"attachment://innings.png");
-        assert.equal(cards[i].embeds[1].image.url,"attachment://bowling.png");
+        assert.equal(cards[i].embeds[0].image.url,"attachment://innings.webp");
+        assert.equal(cards[i].embeds[1].image.url,"attachment://bowling.webp");
         const [full,analysis]=cards[i].components[0].components;
         assert.ok(full.disabled);
         const bowler=inn.bowlers.find(id=>inn.stats[id].ballsBowled),st=inn.stats[bowler];
         assert.ok(cards[i].files[1].description.includes(st.wickets+"-"+st.runsConceded+" in "));
         const chart=(await w.press("1",analysis.custom_id,{message:cards[i]})).updated;
-        assert.deepEqual(names(chart),["analysis.png"]);
+        assert.deepEqual(names(chart),["analysis.webp"]);
         // Back again, and the old Bowling button on earlier messages still works.
         for(const id of [full.custom_id,full.custom_id.replace(/full$/,"bowl")])
-            assert.deepEqual(names((await w.press("1",id,{message:chart})).updated),["innings.png","bowling.png"]);
+            assert.deepEqual(names((await w.press("1",id,{message:chart})).updated),["innings.webp","bowling.webp"]);
     }
-    const at = w.channel.all.findIndex(m => names(m)[0] === "result.png");
+    const at = w.channel.all.findIndex(m => names(m)[0] === "result.webp");
     assert.equal(w.channel.all.indexOf(cards[1]), at - 1, "the second innings comes just before the result");
 });
 

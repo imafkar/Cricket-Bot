@@ -1,10 +1,11 @@
+if(require.main===module) process.env.MW_IMAGE_FORMAT="png"; // the sample gallery is PNG
 // Synthetic profiles only. Run from the project root with node tests/portrait-samples.js.
 const fs=require("node:fs"),render=require("../utils/render"),boards=require("../utils/leaderboards");
 const {createCanvas,loadImage}=require("@napi-rs/canvas");
 const {topics}=require("../utils/profile");
 const avatar=require("./sample-avatar")();
 const dir="samples/portraits/";
-fs.mkdirSync(dir,{recursive:true});
+if(require.main===module) fs.mkdirSync(dir,{recursive:true});
 const year=new Date().getUTCFullYear();
 const entry={rank:7,fieldRank:4,fieldScore:80.12,alrRank:5,alrScore:1106,chances:11,batScore:.2451,bowlScore:.0682,batRank:3,bowlRank:12,games:22,balls:296,bowled:168,rating:1184};
 const c={
@@ -88,4 +89,5 @@ for(const [k,v] of Object.entries(groups))group.add(new Option(v.label,k));
 page.onchange();group.onchange();
 </script></html>`);
 }
-build().catch(error=>{console.error(error);process.exitCode=1});
+module.exports={c,details,topics};
+if(require.main===module) build().catch(error=>{console.error(error);process.exitCode=1});

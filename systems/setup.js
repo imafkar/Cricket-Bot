@@ -133,6 +133,16 @@ async function updateToss(lobby, toss) {
 
 /** Restore the original call, result and choice with a fresh deadline. */
 async function restore(lobby) {
+    if (!lobby.match && lobby.waitingForSlot) {
+        if (store.full()) {
+            expiry.set(lobby,setTimeout(()=>{
+                if (store.isCurrent(lobby) && !lobby.started)
+                    restore(lobby).catch(error=>console.error("Quick lobby restore failed",error));
+            },config.SLOT_RETRY_MS));
+            return;
+        }
+        delete lobby.waitingForSlot;
+    }
     if (lobby.match) {
         const restored = await flow.restore(lobby);
         if (store.isCurrent(lobby) && lobby.messageId) await refresh(lobby);

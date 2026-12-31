@@ -80,6 +80,7 @@ async function command({ user, message, lobby, args }) {
         db.cup(channel,c);
         await send(message,bracket(c));
         if (store.lobbies.has(channel) || db.cup(channel)?.id !== c.id) return;
+        if (store.full()) return fail(require("./actions").grounds);
         const game = store.createLobby({ guildId:message.guild.id, channelId:channel, hostId:c.host });
         for (const p of c.queue.slice(0,2)) store.addPlayer(game,p);
         Object.assign(game, { mode:"duel", cupId:c.id, overs:1, quick:true });

@@ -7,6 +7,10 @@
     "start": "node index.js",
     "test": "node --test tests/*.test.js",
     "stress": "node tests/stress.js",
+    "performance": "node tests/performance.js",
+    "performance:history": "node tests/history-benchmark.js",
+    "performance:burst": "node tests/performance.js 200 --matches --burst",
+    "performance:soak": "node tests/performance.js 200 3600 --matches",
     "samples": "node tests/samples.js",
     "backup": "node database/backup.js"
   },

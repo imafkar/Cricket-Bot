@@ -1,3 +1,4 @@
+const {EVENT,REQUEST}=require("./priority");
 // Everything players see. Each function turns state into a Discord message payload.
 const {
     ActionRowBuilder, UserSelectMenuBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, AttachmentBuilder
@@ -13,6 +14,8 @@ const { readiness } = require("../systems/lobbies");
 const boards = require("./leaderboards");
 const f = require("./format");
 const { draw } = require("./graphics");
+const avatars = require("./avatars");
+const { fileName } = require("./encode");
 
 /** Colours from config.js. */
 const C = config.COLORS;
@@ -50,6 +53,8 @@ function withImage(image, build) {
 }
 /** Wraps an image buffer as a Discord attachment with alt text. */
 const png = (buffer, name, description) => new AttachmentBuilder(buffer, { name, description: f.clip(description, 1000) });
+/** Embed address of a drawn card attached under the same name. */
+const link = (image, name) => "attachment://" + fileName(image, name);
 /** Mentions people, names bots. */
 const tag = p => (p.isBot ? `**${f.safe(p.name)}**` : `<@${p.id}>`);
 
@@ -91,8 +96,8 @@ function lobbyCard(lobby, images = true) {
         if(image) {
             const alt=teams.map(t=>t.name+" ("+t.code+"): "+t.players.map(p=>
                 p.n+" "+p.name+" "+p.role+(p.captain?" captain":"")+(p.isBot?" bot":"")).join(", ")).join(". ");
-            e.setImage("attachment://lobby.png");
-            payload.files=[png(image,"lobby.png",mode+" lobby. Overs "+(lobby.overs || "not set")+". Toss "+toss+". "+alt)];
+            e.setImage(link(image,"lobby"));
+            payload.files=[png(image,fileName(image,"lobby"),mode+" lobby. Overs "+(lobby.overs || "not set")+". Toss "+toss+". "+alt)];
         } else {
             e.setAuthor({name:"MID WICKET  •  "+mode.toUpperCase()+" LOBBY"});
             for(const t of teams) e.addFields({
@@ -218,17 +223,17 @@ const boardAlt = b => `${b.team} (${b.code}) vs ${b.opponent} (${b.opponentCode}
     b.rows.map(r => `${r.name} ${r.big} ${r.small}`.trim()).join(", ") + (b.over.marks.length ? `. ${b.over.title.toLowerCase()}: ${b.over.marks.join(" ")}` : "");
 
 // Capture the sixth ball before the engine advances to the chase or result.
-function overCard(lobby, completed, pair, inningsEnd) {
+function overCard(lobby, completed, pair, inningsEnd, images=true) {
     const inn = engine.cur(lobby.match);
     const b = board(lobby, completed, pair);
     if (inningsEnd) b.need = null;
     const title = b.code + " · End of over " + completed.number + " · " + b.over.total;
     const fallback = { embeds: [embed(title, f.safe(boardAlt(b), 900), sideColor(b.side))] };
-    return withImage(draw("liveImage",[b,inn]), image => {
+    return withImage(images && draw("liveImage",[b,inn],null,EVENT), image => {
         if (!image) return fallback;
         return {
-            embeds: [embed(title, null, sideColor(b.side)).setImage("attachment://over.png")],
-            files: [png(image, "over.png", boardAlt(b))], fallback
+            embeds: [embed(title, null, sideColor(b.side)).setImage(link(image,"over"))],
+            files: [png(image,fileName(image,"over"), boardAlt(b))], fallback
         };
     });
 }
@@ -242,8 +247,8 @@ function liveCard(lobby, images = true) {
     return withImage(images && draw("liveImage",[b,inn],inn), image => {
         if (image) {
             // Keep the score visible while the client fetches the updated strip.
-            e.setDescription(status.replace(/^### ([^\n]+)/,(_,line)=>"### "+line+" · "+b.code+" "+b.score)).setImage("attachment://live.png");
-            payload.files = [png(image, "live.png", boardAlt(b))];
+            e.setDescription(status.replace(/^### ([^\n]+)/,(_,line)=>"### "+line+" · "+b.code+" "+b.score)).setImage(link(image,"live"));
+            payload.files = [png(image,fileName(image,"live"), boardAlt(b))];
         } else {
             e.setTitle(`${b.code} vs ${b.opponentCode}  ·  ${f.safe(b.team, 30)}  ${b.score}  (${b.overs}/${b.of})`);
             e.setDescription([
@@ -364,7 +369,7 @@ function batterBanner(lobby, inn, id, how) {
 }
 
 /** Every wicket gets a picture. It's drawn by the bot and attached, so there's no link to break. */
-function wicketCard(lobby, inn, wicket, avatar = null) {
+function wicketCard(lobby, inn, wicket, avatar = null, images=true) {
     const st = inn.stats[wicket.batterId], batter = findPlayer(lobby, wicket.batterId);
     const fielder = findPlayer(lobby, wicket.fielderId), bowler = findPlayer(lobby, wicket.bowlerId);
     const how = [
@@ -376,15 +381,15 @@ function wicketCard(lobby, inn, wicket, avatar = null) {
     if (fielder && bowler) facts.catchCredit = { fielder: fielder.name, keeper: fielder.role === "wk", bowler: bowler.name, fielderBot: fielder.isBot, bowlerBot: bowler.isBot };
     const score = `${wicket.score}/${wicket.wicket}`;
     const text = embed(`☝️ OUT!  ${f.safe(batter.name)}  ${st.runs} (${st.balls})`, `**${f.safe(how, 120)}**\n${f.safe(facts.team, 30)} **${score}** · SR ${facts.rate}`, C.wicket);
-    return withImage(withImage(avatar, bytes => draw("wicketImage",[facts,bytes])), image => {
+    return withImage(images && withImage(avatar, bytes => draw("wicketImage",[facts,bytes])), image => {
         if (!image) {
             const backup = path.join(__dirname,"..","assets","timeline","mw_ball_wicket.png");
-            if (process.env.CRICKET_TEXT_ONLY === "1" || !fs.existsSync(backup)) return { embeds:[text] };
+            if (!images || process.env.CRICKET_TEXT_ONLY === "1" || !fs.existsSync(backup)) return { embeds:[text] };
             const card = EmbedBuilder.from(text).setThumbnail("attachment://out.png");
             return { embeds:[card], files:[png(backup,"out.png","Wicket")], fallback:{embeds:[text]} };
         }
-        const files = [png(image, "wicket.png", `Out! ${batter.name} ${st.runs} off ${st.balls}. ${how}. ${facts.team} ${score}. Strike rate ${facts.rate}`)];
-        const embeds = [new EmbedBuilder().setColor(C.wicket).setImage("attachment://wicket.png")];
+        const files = [png(image,fileName(image,"wicket"), `Out! ${batter.name} ${st.runs} off ${st.balls}. ${how}. ${facts.team} ${score}. Strike rate ${facts.rate}`)];
+        const embeds = [new EmbedBuilder().setColor(C.wicket).setImage(link(image,"wicket"))];
         const gif = GIFS[fielder ? (fielder.role === "wk" && GIFS.keeper ? "keeper" : "caught") : bowler ? "bowled" : ""];
         if (gif) {
             embeds.push(new EmbedBuilder().setColor(C.wicket).setImage("attachment://moment.gif"));
@@ -406,18 +411,18 @@ function milestoneCard(lobby, inn, m) {
 }
 
 /** AFK notices. A retired batter also gets a banner. */
-function noteCard(notes, lobby, inn, avatar = null) {
+function noteCard(notes, lobby, inn, avatar = null, images=true) {
     const retired = notes.find(n => n.kind === "RETIRED");
     const body = notes.map(n => f.safe(n.text,200)).join("\n");
     const fallback = { embeds: [embed("⌛ Out of time",body,C.gold)] };
     if (!retired) return fallback;
     const facts = batterBanner(lobby,inn,retired.id,"Retired");
-    return withImage(withImage(avatar, bytes => draw("wicketImage",[facts,bytes])), image => {
+    return withImage(images && withImage(avatar, bytes => draw("wicketImage",[facts,bytes])), image => {
         if (!image) return fallback;
         const alt = facts.name+" retired on "+facts.runs+" off "+facts.balls+". Strike rate "+facts.rate;
         return {
-            embeds: [embed(null,body,C.gold).setImage("attachment://retired.png")],
-            files: [png(image,"retired.png",alt)], fallback
+            embeds: [embed(null,body,C.gold).setImage(link(image,"retired"))],
+            files: [png(image,fileName(image,"retired"),alt)], fallback
         };
     });
 }
@@ -439,10 +444,10 @@ function inningsCard(summary, index, images = true) {
         if (!batting || !bowling) return text();
         return {
             embeds: [
-                embed(null, null, sideColor(inn.batting)).setImage("attachment://innings.png"),
-                embed(null, null, sideColor(inn.bowling)).setImage("attachment://bowling.png")
+                embed(null, null, sideColor(inn.batting)).setImage(link(batting,"innings")),
+                embed(null, null, sideColor(inn.bowling)).setImage(link(bowling,"bowling"))
             ],
-            files: [png(batting, "innings.png", inningsAlt(summary, index)), png(bowling, "bowling.png", bowlingAlt(summary, index))],
+            files: [png(batting,fileName(batting,"innings"), inningsAlt(summary, index)), png(bowling,fileName(bowling,"bowling"), bowlingAlt(summary, index))],
             fallback: text()
         };
     }));
@@ -468,8 +473,8 @@ function inningsPanel(lobby,index,page="full",images=true){
     };
     if(!analysis)return withImage(inningsCard(summary,index,images),finish);
     return withImage(images&&draw("resultImage",[summary,{chart:true}]),image=>finish(image?{
-        embeds:[embed(null,null,sideColor(inn.batting)).setImage("attachment://analysis.png")],
-        files:[png(image,"analysis.png",inningsAlt(summary,index))]
+        embeds:[embed(null,null,sideColor(inn.batting)).setImage(link(image,"analysis"))],
+        files:[png(image,fileName(image,"analysis"),inningsAlt(summary,index))]
     }:textPage(summary,index,"sum")));
 }
 /** "Team need X from Y overs" headline for the chase. */
@@ -486,23 +491,23 @@ const potmLine = (lobby, { id, stats: st }) => {
 };
 
 /** Full time: the match graphic, then the player of the match, then the buttons. */
-async function resultCard(lobby, summary, { matchId, avatar = null, images = true }) {
+async function resultCard(lobby, summary, { matchId, avatar = null, images = true, mainImage }) {
     const match = lobby.match, { winner } = match.result, potm = summary.potm, key = matchId || "live";
     const scores = match.innings.map(i => `${DOT[i.batting]} **${f.safe(teamName(lobby, i.batting), 30)}**  ${i.score}/${i.wickets} (${f.overs(i.balls)})`).join("\n");
     const [main,award] = images ? await Promise.all([
-        draw("resultImage",[summary]), draw("potmImage",[summary,avatar])
+        mainImage ?? draw("resultImage",[summary]), Promise.resolve(avatar).then(bytes=>draw("potmImage",[summary,bytes]))
     ]) : [];
 
     const e = embed(`${winner === "T" ? "🤝" : "🏆"} ${f.safe(match.result.text, 120)}`, main ? null : scores, winner === "T" ? C.gold : sideColor(winner))
         .setAuthor({ name: `MID WICKET  •  ${match.superOver ? "SUPER OVER" : "FULL TIME"}` });
     const embeds = [e], files = [];
     if (main) {
-        e.setImage("attachment://result.png");
-        files.push(png(main, "result.png", `${match.result.text}. ${match.innings.map((_, i) => inningsAlt(summary, i)).join(". ")}`));
+        e.setImage(link(main,"result"));
+        files.push(png(main,fileName(main,"result"), `${match.result.text}. ${match.innings.map((_, i) => inningsAlt(summary, i)).join(". ")}`));
     }
     if (award) {
-        embeds.push(new EmbedBuilder().setColor(C.gold).setImage("attachment://player.png"));
-        files.push(png(award, "player.png", `Player of the match: ${potmLine(lobby, potm).replace(/\*/g, "")}`));
+        embeds.push(new EmbedBuilder().setColor(C.gold).setImage(link(award,"player")));
+        files.push(png(award,fileName(award,"player"), `Player of the match: ${potmLine(lobby, potm).replace(/\*/g, "")}`));
     } else if (potm) e.addFields({ name: "⭐ Player of the match", value: potmLine(lobby, potm) });
     if (summary.practice) embeds.at(-1).setFooter({ text: "Practice game · excluded from ranked leaderboards" });
 
@@ -573,16 +578,16 @@ function scorecard(summary, page, key, images = true) {
     const bowling = page.startsWith("b");
     const method = page==="sum" || page==="so" ? "resultImage" : page==="stats" ? "statsImage" : bowling ? "bowlingImage" : "inningsImage";
     const args = method==="resultImage" ? [summary,{chart:true}] : [summary,index];
-    return withImage(images && draw(method,args), image => {
+    return withImage(images && draw(method,args,null,REQUEST), image => {
         if (!image) return { ...textPage(summary, index, page), components };
 
         const inn = summary.innings[index];
         const e = embed(null, null, page === "sum" || page === "stats" ? C.gold : sideColor(bowling ? inn.bowling : inn.batting))
             .setAuthor({ name: `MID WICKET  •  SCORECARD${summary.superOver ? "  •  SUPER OVER" : ""}` })
-            .setImage("attachment://scorecard.png");
+            .setImage(link(image,"scorecard"));
         let alt = summary.innings.map((_, i) => inningsAlt(summary, i)).join(". ");
         if (bowling) alt = bowlingAlt(summary, index);
-        return { embeds: [e], components, files: [png(image, "scorecard.png", `${summary.result ? `${summary.result}. ` : ""}${alt}`)] };
+        return { embeds: [e], components, files: [png(image,fileName(image,"scorecard"), `${summary.result ? `${summary.result}. ` : ""}${alt}`)] };
     });
 }
 
@@ -650,6 +655,15 @@ function textScorecard(summary, index) {
 // CAPTAIN PANEL
 // ------------------------------------
 
+function readyUp(player, kind) {
+    return {
+        content: kind === "bat"
+            ? `🏏 ${tag(player)}, you're batting next. Get ready!`
+            : `🎯 ${tag(player)}, you're bowling the next over. Get ready!`,
+        allowedMentions: {parse:[], users:[player.id]}
+    };
+}
+
 /** Private menus for nominations, substitutions and the break. */
 function captainPanel(lobby, userId, outgoing) {
     const inn = engine.cur(lobby.match);
@@ -687,15 +701,8 @@ function captainPanel(lobby, userId, outgoing) {
 // STATS
 // ------------------------------------
 
-/** Only fetches from Discord's CDN, with a short timeout, so a bad URL can't stall a profile. */
-async function profileAvatar(url) {
-    if (!url) return null;
-    try {
-        if (new URL(url).origin !== "https://cdn.discordapp.com") return null;
-        const response=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(1000)});
-        return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
-    } catch { return null; }
-}
+/** A short timeout, so a slow download can't stall a profile. */
+const profileAvatar = url => url ? avatars.get(url,1000) : null;
 
 const profile=require("./profile");
 /** The -stats profile: scope buttons plus the category menu. */
@@ -723,14 +730,14 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
         return withImage(draw("profileImage",[user,c,scope,portrait,page]),image=>{
             if(image){
                 const alt=[e.data.title,e.data.description,...(e.data.fields||[]).map(v=>v.name+" "+v.value),e.data.footer?.text].filter(Boolean).join("\n");
-                const card=embed(profile.topics[page]).setAuthor(author).setImage("attachment://profile.png");
+                const card=embed(profile.topics[page]).setAuthor(author).setImage(link(image,"profile"));
                 // The chart shows three server seasons. Keep older personal caps accessible.
                 if(page==="hall" && c.detail.years?.length){
                     const honours=e.data.fields.find(f=>f.name==="Personal season honours");
                     if(honours)card.addFields(honours);
                 }
                 payload.embeds=[card];
-                payload.files=[png(image,"profile.png",alt)];
+                payload.files=[png(image,fileName(image,"profile"),alt)];
             }
             return payload;
         });
@@ -752,8 +759,8 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
     const portrait=images ? await profileAvatar(user.avatar) : null;
     return withImage(images && draw("profileImage",[user,c,scope,portrait]), image=>{
         if(image) {
-            e.setImage("attachment://profile.png");
-            payload.files=[png(image,"profile.png",text)];
+            e.setImage(link(image,"profile"));
+            payload.files=[png(image,fileName(image,"profile"),text)];
         } else {
             e.setTitle(labels[scope]).setDescription(record+"\nForm (latest first)  "+form)
                 .addFields(...sections,{name:"Fielding & awards",value:fielding});
@@ -775,12 +782,12 @@ function leaderboardCard(metric,results,images=true) {
     const lines=data.rows.map(r=>"#"+r.rank+"  **"+f.safe(r.name)+"**  ·  "+r.value+"  ·  "+r.matches+(r.matches===1?" game":" games")).join("\n");
     const e=embed(data.title,null,C.gold).setAuthor({name:"MID WICKET  •  "+data.period});
     return withImage(images && lines && draw("leaderboardImage",[data]),image=>{
-        if(image)e.setImage("attachment://leaders.png");
+        if(image)e.setImage(link(image,"leaders"));
         else {
             e.setDescription(lines||"Nobody has qualified yet. Only ranked games count.");
             if(data.note)e.setFooter({text:data.note});
         }
-        return {embeds:[e],components,attachments:[],files:image?[png(image,"leaders.png",lines)]:[]};
+        return {embeds:[e],components,attachments:[],files:image?[png(image,fileName(image,"leaders"),lines)]:[]};
     });
 }
 
@@ -813,7 +820,7 @@ function scoped(lobby, payload) {
 
 /** Cards that have controls are wrapped in scoped() so old buttons can't act on a new game. */
 module.exports = {
-    embed, row, button, tag, name,
+    embed, row, button, tag, name, readyUp,
     lobbyCard: (l,images) => scoped(l, lobbyCard(l,images)), tossCard: (l,images) => scoped(l, tossCard(l,images)), matchCard: liveCard, overCard, wicketCard, milestoneCard, noteCard,
     startCard, inningsCard, breakCard, inningsPanel, resultCard: async (l,...args) => scoped(l, await resultCard(l,...args)),
     summarise, scorecard, captainPanel: (l,u,out) => scoped(l,captainPanel(l,u,out)), statsCard, leaderboardCard, historyCard

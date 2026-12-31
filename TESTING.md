@@ -2,6 +2,33 @@
 
 Run **node --test tests/season.test.js tests/profile-pages.test.js tests/pressure.test.js** to check signed scoring, pressure, role changes, eligibility, ties, season isolation, the SQLite upgrade and all 15 dropdown categories. Use **node tests/penalty-250k.js** for the separate synthetic experiment.
 
+## Capacity and request scheduling
+
+Run `node --test tests/capacity.test.js` for the 201st match, concurrent Resume taps, reserved reconnect breaks, overflow recovery, rolling message budget and live priority. Repeat the short 200-match and mixed burst commands below with the production message scheduler enabled. Only the simulated transport is used. The Discord client REST guard requires a live smoke test.
+
+## Simultaneous finishes
+
+Use the same host and worker settings for both runs. Run `node tests/performance.js 200 25 --matches`, then `node tests/performance.js 200 --matches --burst --limited --mixed` separately from the test suite. Compare median, p95 and last delivery. Last result is measured at the simulated receiver. Cleanup includes outstanding deletes and is timed independently. The audit checks per-channel attachment order across messages, whether files travel together or separately.
+
+On a private Discord server, temporarily set CLOSING_BURST to 1. Check the final over after a button tap, the result and award, the private analysis view and the Score and Stats controls. Check a tied finish for the Super Over button. Restore the default of 12 afterwards.
+
+## Performance checks
+
+Run from the project root. Use the default graphics settings and leave generated images enabled. The harness uses temporary SQLite files, simulated channels, synthetic players and local avatar data.
+
+| Command | What it checks |
+|---|---|
+| `node --test tests/load.test.js tests/speed.test.js` | Worker recovery, priorities, shared renders, interaction acknowledgement, upload recovery, permissions, decoded pixel equality including all 15 portrait pages |
+| `npm run performance:history` | Query plans and equal results before and after indexing 50,000 synthetic matches |
+| `node tests/performance.js 200 25` | Image timings, 25 seconds of active matches and simultaneous forfeits |
+| `node tests/performance.js 50 15 --matches` | Skip image timings. Repeat for 10, 50, 100, 300 and 500. The harness alone raises the match cap. |
+| `node tests/performance.js 200 --matches --audit` | Force three zero-ball innings and verify all 794 expected files by match. Add `--played` for the 800-file control. |
+| `npm run performance:burst` | Pre-play 119 balls each innings, then submit a wicket at 19.6, advance the innings and finish all chases on the last ball |
+| `node tests/performance.js 200 --matches --burst --mixed --limited` | Repeat with 100 profiles and 100 leaderboards each phase, pacing ordinary requests at 50/s |
+| `npm run performance:soak` | One hour at 200 match slots, replacing finished games and sampling memory every second |
+
+Check the full suite again after changing timing, even if individual files pass. On the live test server open **-performance** by DM as the owner, switch to **Details**, refresh both views and check that a second account cannot see them. See [measurements and limitations](PERFORMANCE.md).
+
 ## Match rules
 
 Run `node --test tests/rules.test.js` for role boundaries, repeat resets, drops, zero and power budgets, substitute consent, personal figures, cooldowns, reconnects and saved emergency bowling. Use `node --test tests/*.test.js` for the complete suite and `node tests/stress.js` for 10,000 seeded engine matches. Historical trial reports describe separate models.
@@ -61,9 +88,11 @@ These checks need a real Discord test server and were not run against the user's
 1. Run one instance with a private token. In a test channel confirm **-ping**, **-help** and **-quick** respond. Verify mobile layout and read the private pick confirmation from two accounts.
 2. Use **-duel**, join from the second account, complete the toss and play to a result. Reopen the scorecard and compare both profiles and the history entry.
 3. In a classic lobby turn on **-dm**, try a catch and restart during the choice. Confirm the same fielder is requested and the first pick remains locked. Check that expired controls cannot affect the next match.
-4. In a channel without Attach Files verify text scorecards, then restore the permission and open the PNG and CSV. Check actual Discord rate limits, notifications, avatar loading and optional remote animations.
+4. In a channel without Attach Files verify text scorecards, then restore the permission and open the WebP and CSV, then verify the PNG override. Check actual Discord rate limits, notifications, avatar loading and optional remote animations.
 5. On the intended host confirm that a restart retains the SQLite file and a snapshot can be recovered in a separate directory. Record any host-specific warnings before rolling out.
 
 ## Mobile setup checks
 
 Run `node --test tests/preparation.test.js tests/toss.test.js tests/innings.test.js`. On mobile, complete an early toss, fill to 11, edit a role group, move an opener and select an opening bowler. Have the host open the confirmation, switch a player and verify the stale confirmation fails. Confirm a fresh review. Check the keypad with large text, the private catch history, the shared innings tabs and attachment fallback.
+
+**npm run performance** times every graphic, then plays 200 all-human 11v11 matches against a pretend Discord and ends them together. It takes about a minute. Pass a match count and seconds to change it, for example **node tests/performance.js 50 20**. It counts Discord requests but cannot measure real delivery or rate limits.

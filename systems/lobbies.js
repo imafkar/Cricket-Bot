@@ -23,23 +23,51 @@ function createLobby({ guildId, channelId, hostId }) {
     return lobby;
 }
 
-/** Paused matches cost nothing. A quick game starts by itself, so its place is held from the toss. */
+// A quick toss and a short reconnect break already own a place. Ordinary
+// pauses release theirs. Check and change state before the next await.
+const grounds = "All the grounds are full right now. Please try again in a few minutes.";
+function reserved(l) {
+    if (l.waitingForSlot) return false;
+    const m=l.match;
+    return m ? m.status==="LIVE" || (m.status==="PAUSED" && !!m.reconnectUntil) : !!l.quick;
+}
 function playing() {
     let busy = 0;
-    for (const l of lobbies.values()) if (l.match ? l.match.status === "LIVE" : l.quick) busy++;
+    for (const l of lobbies.values()) if (reserved(l)) busy++;
     return busy;
 }
 const full = () => playing() >= config.MAX_LIVE_MATCHES;
+const canEnter = lobby => (isCurrent(lobby) && reserved(lobby)) || !full();
+
+// Older checkpoints may contain more active matches than today's limit.
+function registerSaved(lobby) {
+    if ((reserved(lobby) || lobby.waitingForSlot) && full()) {
+        lobby.waitingForSlot=true;
+        if (lobby.match) {
+            lobby.match.status="PAUSED";
+            lobby.match.pauseReason="Waiting for a free ground. Play will resume automatically.";
+        }
+    }
+    lobbies.set(lobby.channelId,lobby);
+}
 
 const isCurrent = lobby => lobbies.get(lobby.channelId) === lobby;
 
+// Only the current result per channel is retained. An obsolete expiry timer
+// must not keep the full scorecard and its image buffers alive for six hours.
+const expiries = new Map();
 function remember(lobby) {
-    const ended = lobby.finishedAt;
-    finished.set(lobby.channelId, lobby);
-    setTimeout(() => {
-        if (finished.get(lobby.channelId) === lobby && lobby.finishedAt === ended)
-            finished.delete(lobby.channelId);
-    }, Math.max(1, config.FINISHED_TTL_MS - (Date.now() - ended))).unref();
+    const { channelId, finishedAt } = lobby;
+    clearTimeout(expiries.get(channelId));
+    finished.set(channelId, lobby);
+    const ref = new WeakRef(lobby);
+    const timer = setTimeout(() => {
+        if (expiries.get(channelId) !== timer) return;
+        expiries.delete(channelId);
+        const current = finished.get(channelId);
+        if (current && current === ref.deref() && current.finishedAt === finishedAt) finished.delete(channelId);
+    }, Math.max(1, config.FINISHED_TTL_MS - (Date.now() - finishedAt))).unref();
+    expiries.set(channelId,timer);
 }
 
 function save(lobby) {
@@ -236,6 +264,6 @@ function rematchLobby(old, hostId) {
 }
 
 module.exports = {
-    lobbies, finished, full, playing, remember, createLobby, isCurrent, save, release, settle, addPlayer, addBot, fill, removePlayer,
+    lobbies, finished, full, playing, grounds, canEnter, registerSaved, remember, createLobby, isCurrent, save, release, settle, addPlayer, addBot, fill, removePlayer,
     swapPlayers, switchSide, shuffleTeams, setCaptain, readiness, rematchLobby
 };

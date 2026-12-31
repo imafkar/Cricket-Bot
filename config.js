@@ -18,8 +18,19 @@ module.exports = {
     CHOICE_MS: 20 * 1000,               // captains choosing the next batter or bowler
     REMINDER_MS: 20 * 1000,             // "10 seconds left" nudge
     RENDER_WORKERS: Math.max(1, Math.min(6, require("node:os").availableParallelism() - 1)),
+    REST_BUDGET: 45,                 // native Discord client guard, including ordinary commands
+    CLOSING_BURST: 12,             // group compatible panels during simultaneous innings endings
+    MESSAGE_BUDGET: 42,              // rolling second for channel messages, cleanup and turn DMs
+    SLOT_RETRY_MS: 5000,             // retry overflow from an older checkpoint
     UPLOAD_CONCURRENCY: 12,
-    QUIET_COUNTDOWN_AT: 100,           // from here, a card nobody has tapped yet skips its 2s and 1s updates
+    IMAGE_FORMAT: process.env.MW_IMAGE_FORMAT === "png" ? "png" : "webp", // both are lossless
+    IMAGE_CACHE_BYTES: 48 * 1024 * 1024,
+    IMAGE_CACHE_MAX: 256,
+    AVATAR_CACHE_MS: 10 * 60 * 1000,    // a changed avatar can take this long to appear
+    AVATAR_RETRY_MS: 30 * 1000,         // wait this long after a failed download
+    AVATAR_CACHE_MAX: 500,
+    AVATAR_CACHE_BYTES: 64 * 1024 * 1024,
+    QUIET_COUNTDOWN_AT: 100,           // from here, countdowns only use free edits and a new card arrives with its buttons open
     MAX_LIVE_MATCHES: 200,             // new games wait once this many are being played
     NEXT_BALL_MS: 3000,               // brief reveal before the next human pick
     BOT_BALL_DELAY_MS: 2000,            // pause between balls when only bots are involved

@@ -1,4 +1,4 @@
-// Draws the scoreboards. Every function returns a PNG buffer, or null if the image
+// Draws the scoreboards. Every function returns an image buffer, or null if the image
 // library isn't installed, and the same information is then shown as text.
 const path = require("node:path");
 const f = require("./format");
@@ -23,6 +23,7 @@ try {
 const W = 880, PAD = 20, IN = 22, INNER = W - PAD * 2;
 const arena = require("./arena");
 const brand = require("./brand");
+const { encode } = require("./encode");
 const INK = { bg: "#080E2A", panel: "#111E46", raised: "#21366C", line: "#405383", text: "#FFFFFF", soft: "#C2D1F5", A: "#ff7d9c", B: "#65c6ff", bot: "#d5e2ff", gold: "#ffda55" };
 const FALLBACK = '"Segoe UI", "Noto Sans", "Noto Sans CJK SC", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
@@ -56,7 +57,7 @@ function page(height, width = W, plain = false) {
     }
     const p = {
         g,
-        done: () => cv.toBuffer("image/png"),
+        done: () => encode(cv),
         font: (font, size) => { g.font = `${size}px "${font}", ${FALLBACK}`; },
         /** Draws text, shortened to fit `max`, and returns its width. */
         text(value, x, y, { font = "MW Body", size = 24, color = INK.text, align = "left", max = Infinity, min = size } = {}) {

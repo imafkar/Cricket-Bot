@@ -8,7 +8,7 @@ const { teamSizeError, findPlayer, canManage, captainOf, sideOf } = require("./p
 
 const needHost = "Only the host or an admin can do that.";
 const running = "The match has already started.";
-const grounds = "All the grounds are full right now. Please try again in a few minutes.";
+const { grounds } = store;
 
 async function create({ guildId, channelId, user, botsOnly = false }) {
     if (store.lobbies.has(channelId)) return { error: "There's already a lobby in this channel. Use `-pl` to bring it down here, or `-yeet` to delete it." };
@@ -134,7 +134,7 @@ function startError(lobby,user){
     if (!ready.teams) return { error: teamSizeError(lobby) };
     if (!ready.overs) return { error: "Choose the number of overs first." };
     if (!ready.toss) return { error: "Do the toss first." };
-    if (store.full()) return { error: grounds };
+    if (!store.canEnter(lobby)) return { error: grounds };
     if(!ready.sized)return {error:"Fill both squads to "+lobby.teamSize+" players first."};
     if(!require("./preparation").validRoles(lobby))return {error:"Check both teams’ role assignments."};
     return null;
@@ -182,6 +182,7 @@ async function superOver(channelId, user) {
 
 async function resume(lobby, user) {
     if (!findPlayer(lobby, user.id) && !canManage(lobby, user)) return { error: "Only players in this match can resume it." };
+    if (lobby.match?.status==="PAUSED" && !store.canEnter(lobby)) return { error: grounds };
     return (await flow.resume(lobby)) ? { ok: true } : { error: "The match isn't paused." };
 }
 
@@ -192,12 +193,13 @@ function nominate(lobby, user, kind, id) {
     const slot = kind === "bat" ? "batter" : "bowler";
     if (lobby.match.choice?.tasks.some(t => t.kind === slot && !t.done)) {
         const result = flow.choose(lobby, user.id, slot, [id]);
-        return result.error ? result : { ok: true, player: findPlayer(lobby, id) };
+        return result.error ? result : { ok: true, selectedNow: true, player: findPlayer(lobby, id) };
     }
     const inn = engine.cur(lobby.match);
     const side = kind === "bat" ? inn.batting : inn.bowling;
     if (captainOf(lobby, side) !== user.id) return { error: `Only the ${kind === "bat" ? "batting" : "bowling"} captain can choose that.` };
     if (sideOf(lobby, id) !== side) return { error: "Choose a player from your own team." };
+    const previous = kind === "bat" ? inn.nextBatter : inn.nextBowler;
     if (kind === "bat") {
         if (inn.dismissed.includes(id)) return { error: "That player is already out." };
         if (!engine.availableBatters(inn).includes(id)) return { error: inn.deferred?.[id] ? "That player must wait until the end of the order." : "That player is already batting." };
@@ -209,7 +211,7 @@ function nominate(lobby, user, kind, id) {
     }
     inn.missedChoices[side] = 0; // they're back, so ask them again
     store.save(lobby);
-    return { ok: true, player: findPlayer(lobby, id) };
+    return { ok: true, changed: previous !== id, player: findPlayer(lobby, id) };
 }
 
 module.exports = { startError,

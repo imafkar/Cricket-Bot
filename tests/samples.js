@@ -1,3 +1,4 @@
+process.env.MW_IMAGE_FORMAT="png"; // the sample gallery is PNG
 const fs = require("node:fs");
 const path = require("node:path");
 const {seed,simulate} = require("./simulate");

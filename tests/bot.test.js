@@ -248,7 +248,7 @@ test("bug 6: three misses really move a batter to last, six are out", async () =
     await face(l, "100", bowler);
     const inn = engine.cur(l.match);
     await until(() => inn.deferred?.["100"] === true);
-    await until(() => w.channel.all.some(m => m.files?.[0]?.name === "retired.png"));
+    await until(() => w.channel.all.some(m => m.files?.[0]?.name === "retired.webp"));
     assert.equal(inn.stats["100"].out, false);
     assert.notEqual(inn.striker, "100");
     assert.equal(inn.order.at(-1), "100");
@@ -353,10 +353,10 @@ test("stats, leaderboards, history and saved scorecards", async () => {
         for (const id of ["100", "200"]) if (flow.isWaitingFor(l, id)) await w.pick(id, l.match.ball.phase === "CATCH" ? 1 + Math.floor(Math.random() * 3) : Math.floor(Math.random() * 5));
         await wait(1);
     }
-    await until(() => w.channel.all.some(m => m.files?.some(f => f.name === "result.png")));
-    const full = w.channel.all.find(m => m.files?.some(f => f.name === "result.png"));
-    assert.deepEqual(full.files.map(f => f.name), ["result.png", "player.png"]);
-    assert(w.channel.all.some(m => m.files?.[0]?.name === "innings.png"), "the break shows the first innings");
+    await until(() => w.channel.all.some(m => m.files?.some(f => f.name === "result.webp")));
+    const full = w.channel.all.find(m => m.files?.some(f => f.name === "result.webp"));
+    assert.deepEqual(full.files.map(f => f.name), ["result.webp", "player.webp"]);
+    assert(w.channel.all.some(m => m.files?.[0]?.name === "innings.webp"), "the break shows the first innings");
     const total = engine.totalsFor(l.match.innings, "100");
     const row = db.career("guild", "100");
     assert(row.ranked >= 1 && row.runs >= total.runs);
@@ -364,7 +364,7 @@ test("stats, leaderboards, history and saved scorecards", async () => {
     if (l.match.result.winner !== "T") assert(db.leaderboard("guild", "wins").length >= 1, JSON.stringify([l.match.result, row]));
     await w.say("100", "-stats");
     const own = w.channel.last();
-    assert.equal(own.files[0].name,"profile.png");
+    assert.equal(own.files[0].name,"profile.webp");
     assert.equal(own.embeds[0].fields,undefined);
     assert.deepEqual(own.components[0].components.map(b=>b.label),["All matches","Ranked","Practice"]);
     await w.say("100", "-stats @x", { mention: "200" });
@@ -387,7 +387,7 @@ test("stats, leaderboards, history and saved scorecards", async () => {
     delete w.channel.guild;
     await w.say("100", "-history"); await w.say("100", "-raw"); await w.say("100", "-sb");
     const opened = await w.press("100", "hs", { values: [String(l.matchId)] });
-    assert.equal(opened.replies[0].files[0].name, "scorecard.png");
+    assert.equal(opened.replies[0].files[0].name, "scorecard.webp");
     for (const p of ["1", "2", "b1", "b2", "sum", "stats"]) {
         const page = await w.press("100", `sc:${l.matchId}:${p}`, { message: { embeds: [{ author: { name: "MID WICKET  •  SCORECARD" } }] } });
         assert(page.updated.files[0].attachment.length > 10000);
@@ -475,15 +475,15 @@ test("the live card stays quiet", async () => {
         for (const id of ["100", "200"]) if (flow.isWaitingFor(l, id)) await w.pick(id, l.match.ball.phase === "CATCH" ? 1 : Math.floor(Math.random() * 5));
         await wait(1);
     }
-    await until(() => w.channel.all.some(m => m.files?.some(f => f.name === "result.png")));
+    await until(() => w.channel.all.some(m => m.files?.some(f => f.name === "result.webp")));
     const balls = l.match.innings.reduce((s, i) => s + i.balls, 0), left = [...w.channel.live.values()];
     const wickets = l.match.innings.reduce((s, i) => s + i.wickets, 0);
     console.log(`${balls} balls, ${wickets} wickets: ${left.length} messages left in the channel, ${w.dms.length} DMs`);
     assert.equal(w.dms.length, 0);
     assert.equal(left.filter(m => /INNINGS$/.test(m.embeds?.[0]?.author?.name || "")).length, 0, "no old live cards are left behind");
     const overs = l.match.innings.reduce((s, i) => s + Math.floor(i.balls/6), 0);
-    assert.equal(left.filter(m=>m.files?.[0]?.name==="over.png").length,overs);
-    assert.equal(left.filter(m=>m.files?.[0]?.name==="wicket.png").length,wickets);
+    assert.equal(left.filter(m=>m.files?.[0]?.name==="over.webp").length,overs);
+    assert.equal(left.filter(m=>m.files?.[0]?.name==="wicket.webp").length,wickets);
     assert(left.length <= wickets + overs + 14);
 });
 

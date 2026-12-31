@@ -1,5 +1,6 @@
 const {createCanvas,loadImage,Path2D}=require("@napi-rs/canvas");
 const brand=require("./brand");
+const {encode}=require("./encode");
 const {topics}=require("./profile");
 const {overs}=require("./format");
 const white="#ffffff",ink="#07102f",gold="#ffce42",ice="#bcdbff",cyan="#62e5ff",mint="#63efbb",red="#ff869e";
@@ -87,7 +88,7 @@ function surface(){
     function finish(label){
         rect(0,953,600,37,"#123b9d");
         mid(label.toUpperCase(),300,971,18,ice,571,"MW Strong");
-        return cv.toBuffer("image/png");
+        return encode(cv);
     }
     header();
     return {g,rect,gradient,path,circle,text,end,mid,grid,strip,table,finish};

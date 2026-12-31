@@ -114,6 +114,11 @@ test("live keypad, private nominations, human invite and reconnect break",async 
     assert.deepEqual(card.components.map(r=>r.components.map(c=>c.data.label||c.data.emoji.name)),[["0","🧢","Score","Scout"],["1","2","3"],["4","5","6"]]);
     const panel=(await w.press("1","mt:captain")).replies[0];
     const find=(p,k)=>p.components.flatMap(r=>r.components).find(c=>c.custom_id.startsWith("np:"+k)).custom_id;
+    const bot=engine.availableBatters(engine.cur(l.match)).find(id=>l.teamA.some(p=>p.id===id&&p.isBot));
+    assert.ok(bot);
+    await w.press("1",find(panel,"bat"),{values:[bot]});
+    assert.equal(engine.cur(l.match).nextBatter,bot);
+    assert.ok(!w.channel.all.some(m=>m.content?.includes("Get ready!")));
     const invite=(await w.press("1",find(panel,"subout"),{values:["1"]})).updated;
     const sent=await w.press("1",find(invite,"subin"),{values:["3"]});
     assert.equal(l.match.offers.A.invited,"3");

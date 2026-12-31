@@ -13,7 +13,7 @@ function userFrom(source) {
     };
 }
 
-const send = (message, payload) => message.channel.send(payload);
+const send = (message, payload) => require("../systems/discord").sendCommand(message.channel,payload);
 
 /** A short notice that tidies itself away. */
 async function notice(message, text) {

@@ -2,8 +2,11 @@
 // webhooks towards the bot's 50 requests a second, so busy matches stop queueing behind each other.
 // discord.js would count them anyway, so they use a REST client of their own.
 const { REST, Routes, MessagePayload, MessageFlags } = require("discord.js");
+const metrics = require("../utils/metrics");
 
 const rest = new REST({ version: "10", globalRequestsPerSecond: Infinity, timeout: 8000, retries: 1 });
+rest.on("response", () => metrics.count("webhooks"));
+rest.on("rateLimited", () => metrics.count("limited"));
 const TOKEN_MS = 14 * 60 * 1000;    // Discord allows 15 minutes
 const RECEIPT_MS = 1800;
 const taps = new Map();             // card message id -> { i, ack, at }, oldest first
@@ -35,6 +38,7 @@ async function edit(id, payload) {
     try {
         await tap.ack;
         const { body, files } = await MessagePayload.create(tap.i, { ...payload, attachments: payload.attachments && [...payload.attachments] }).resolveBody().resolveFiles();
+        metrics.count("free");
         const message = await rest.patch(Routes.webhookMessage(tap.i.applicationId, tap.i.token), { body, files, auth: false });
         return { id: message.id, attachments: (message.attachments || []).map(a => ({ id: a.id, name: a.filename, url: a.url })) };
     } catch (error) {
@@ -42,6 +46,19 @@ async function edit(id, payload) {
         if (taps.get(id) === tap) forget(id);
         return null;
     }
+}
+
+/** Deletes a tapped card without using the bot's own request limit. False means use the normal route. */
+async function remove(id) {
+    const tap = taps.get(id);
+    forget(id);
+    if (!tap || Date.now() - tap.at >= TOKEN_MS) return false;
+    try {
+        await tap.ack;
+        metrics.count("free");
+        await rest.delete(Routes.webhookMessage(tap.i.applicationId, tap.i.token), { auth: false });
+        return true;
+    } catch (error) { return error?.code === 10008; } // already gone
 }
 
 const receipts=new Map();
@@ -71,4 +88,4 @@ async function receipt(i, content) {
 
 const has = id => taps.has(id);
 
-module.exports = { rest, remember, forget, has, edit, receipt };
+module.exports = { rest, remember, forget, has, edit, remove, receipt };

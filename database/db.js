@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS player_details (
     PRIMARY KEY(match_id,user_id),
     FOREIGN KEY(match_id,user_id) REFERENCES player_matches(match_id,user_id)
 );
+CREATE INDEX IF NOT EXISTS idx_matches_guild_id ON matches(guild_id,id);
 CREATE INDEX IF NOT EXISTS idx_player ON player_matches (guild_id, user_id);
 CREATE TABLE IF NOT EXISTS cups (channel_id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS last_games (channel_id TEXT PRIMARY KEY, data TEXT NOT NULL, saved_at INTEGER NOT NULL);
@@ -331,3 +332,15 @@ module.exports = {
     LEADERBOARDS, open, close, backup, ratings, headToHead, commitGame, loadFinished, cup, available, recordMatch, setResult, career, leaderboard, history, getMatch,
     saveLobby, deleteLobby, loadLobbies
 };
+
+// Time synchronous public operations without retaining SQL or user data.
+const metrics = require("../utils/metrics");
+for (const key of ["saveLobby","commitGame","history","getMatch","ratings","career","profilePage","leaderboard"]) {
+    const run = module.exports[key];
+    module.exports[key] = function (...args) {
+        const start = performance.now();
+        try { return run.apply(this,args); }
+        catch (err) { metrics.error("Database operation failed"); throw err; }
+        finally { metrics.time("database",performance.now()-start); }
+    };
+}

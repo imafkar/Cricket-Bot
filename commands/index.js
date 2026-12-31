@@ -12,7 +12,7 @@ const TABLE = [
     [["vc","acting","sub","ready","break"],require("./team").command,true],
     [["duel","sprint","chase"],extra.mode], [["cup"],require("../systems/cup").command],
     [["pass","order","rotation"],extra.plan,true], [["season","h2h","analysis","records"],extra.records],
-    [["help", "h"], help.help], [["ping"], help.ping],
+    [["help", "h"], help.help], [["ping"], help.ping], [["performance"], require("./performance").command],
     [["c", "create"], lobby.create], [["quick", "q"], lobby.quick],
     [["j", "join"], lobby.join, true], [["l", "leave"], lobby.leave, true], [["switch"], lobby.switch, true],
     [["pl", "lobby"], lobby.show, true], [["so", "setover", "setovers", "overs"], lobby.overs, true],

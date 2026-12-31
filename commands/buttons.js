@@ -9,6 +9,7 @@ const store = require("../systems/lobbies");
 const setup = require("../systems/setup");
 const flow = require("../systems/flow");
 const actions = require("../systems/actions");
+const discord = require("../systems/discord");
 const taps = require("../systems/taps");
 const views = require("../utils/views");
 const { helpCard } = require("./help");
@@ -18,21 +19,24 @@ const { userFrom } = require("./reply");
 const whisper = (i, payload) => i.reply({ ...(typeof payload === "string" ? { content: payload } : payload), flags: MessageFlags.Ephemeral });
 const NO_GAME = "That game is over. Use `-c` to open a new lobby.";
 
-async function updateGraphic(i,build){
-    const defer=typeof i.editReply==="function" && typeof i.deferUpdate==="function";
-    if(defer)await i.deferUpdate();
-    const update=payload=>defer?i.editReply(payload):i.update(payload);
+async function updateGraphic(i,build,privateCopy=false){
+    const defer=typeof i.editReply==="function" && typeof i[privateCopy?"deferReply":"deferUpdate"]==="function";
+    if(defer) {
+        if(privateCopy) await i.deferReply({flags:MessageFlags.Ephemeral});
+        else await i.deferUpdate();
+    }
+    const update=payload=>discord.upload(payload,data=>defer?i.editReply(data):privateCopy?whisper(i,data):i.update(data));
     const payload=await build(attachments(i));
     try { return await update(payload); }
     catch(error) {
-        if (!payload.files.length || (![50013,50035,40005].includes(error.code) && error.status!==413)) throw error;
+        if (!payload.files?.length || (![50013,50035,40005].includes(error.code) && error.status!==413)) throw error;
         return update(await build(false));
     }
 }
 function showLeaders(i,key){
     if(!db.available()||!Object.hasOwn(boards.metrics,key))return whisper(i,"Leaderboard unavailable.");
-    const rows=boards.entries(i.guildId,key);
-    return updateGraphic(i,images=>views.leaderboardCard(key,rows,images));
+    let rows;
+    return updateGraphic(i,images=>views.leaderboardCard(key,rows??=boards.entries(i.guildId,key),images));
 }
 
 /** Say nothing if it worked (the card shows it), or explain privately if it didn't. */
@@ -109,7 +113,7 @@ const groups = {
         if (action === "resume") return slowly(i, () => actions.resume(lobby, user));
         if (action === "score" || action === "analysis") {
             const summary = views.summarise(lobby);
-            return whisper(i, await views.scorecard(summary, action === "analysis" ? "sum" : String(summary.innings.length), "live", attachments(i)));
+            return updateGraphic(i, images=>views.scorecard(summary, action === "analysis" ? "sum" : String(summary.innings.length), "live", images),true);
         }
         if (action === "captain") {
             if (lobby.match.choice) return whisper(i, "Use the dropdown on the match card to choose.");
@@ -139,7 +143,10 @@ const groups = {
         if (!lobby?.match) return whisper(i, NO_GAME);
         const result = actions.nominate(lobby, user, kind, i.values[0]);
         if (result.error) return whisper(i, result.error);
-        return i.update(views.captainPanel(lobby, user.id));
+        const update = i.update(views.captainPanel(lobby, user.id));
+        if (!result.changed || result.player.isBot) return update;
+        const [,sent] = await Promise.all([update,discord.post(lobby,views.readyUp(result.player,kind))]);
+        if (!sent) return i.followUp({content:"Selection saved, but I couldn't send the ready-up ping.",flags:MessageFlags.Ephemeral});
     },
     async sc(i, [key, page], { lobby }) {
         let summary = null;
@@ -148,15 +155,17 @@ const groups = {
             if (source) summary = views.summarise(source);
         } else summary = db.getMatch(i.guildId, Number(key));
         if (!summary) return whisper(i, "I can't find that scorecard any more. Try `-history`.");
-        const payload = await views.scorecard(summary, page, key, attachments(i));
         // Turning a page updates the scorecard. Opening one from another card shows a private copy.
         const isScorecard = i.message.embeds?.[0]?.author?.name?.includes("SCORECARD");
-        return isScorecard ? i.update({ attachments: [], files: [], ...payload }) : whisper(i, payload);
+        return updateGraphic(i,async images=>({attachments:[],files:[],...await views.scorecard(summary,page,key,images)}),!isScorecard);
     },
     async innings(i,[id,index,page],{lobby}){
         const source=[lobby,store.finished.get(i.channelId)].find(l=>l?.id===id&&l.guildId===i.guildId);
         if(!source?.match?.innings[index])return whisper(i,"Open the saved scorecard with -history.");
-        return updateGraphic(i,images=>views.inningsPanel(source,Number(index),page,images));
+        // A page change must never replace a permanent over or result.
+        const grouped=i.message.embeds?.some(e=>e.author?.name?.includes("FULL TIME") ||
+            e.author?.name?.includes("SUPER OVER") || e.title?.includes("End of over "));
+        return updateGraphic(i,images=>views.inningsPanel(source,Number(index),page,images),!!grouped);
     },
     rm: (i, _, { user }) => slowly(i, () => actions.rematch(i.channelId, user)),
     so: (i, _, { user }) => slowly(i, () => actions.superOver(i.channelId, user)),
@@ -175,6 +184,7 @@ const groups = {
         await i.update({ content: "🏳️ Match forfeited.", components: [] });
         return flow.forfeit(lobby, side);
     },
+    perf: (i,[page]) => require("./performance").refresh(i,page),
     hp: i => i.update(helpCard(i.values[0])),
     ld: i => showLeaders(i,i.values[0]),
     ldsection: i => showLeaders(i,boards.groups[i.values[0]]?.keys?.[0]),
@@ -184,15 +194,23 @@ const groups = {
         const author=i.message.embeds[0]?.author;
         if (!author) return whisper(i,"Open a new profile with `-stats`.");
         const who={id,name:author.name,avatar:author.iconURL || author.icon_url};
-        const c=db.career(i.guildId,id,scope);
-        if(c && scope!=="practice")c.careerRank=db.careerEntry(i.guildId,id);
-        if(c && page==="ranks")c.ranks=db.profileRanks(i.guildId,id);
-        if(c)c.detail=db.profilePage(i.guildId,id,scope,page);
-        return updateGraphic(i,images=>views.statsCard(who,c,scope,images,page));
+        let c;
+        return updateGraphic(i,images=>{
+            if(c===undefined){
+                c=db.career(i.guildId,id,scope);
+                if(c && scope!=="practice")c.careerRank=db.careerEntry(i.guildId,id);
+                if(c && page==="ranks")c.ranks=db.profileRanks(i.guildId,id);
+                if(c)c.detail=db.profilePage(i.guildId,id,scope,page);
+            }
+            return views.statsCard(who,c,scope,images,page);
+        });
     },
     async hs(i) {
-        const summary = db.getMatch(i.guildId, Number(i.values[0]));
-        return whisper(i, summary ? await views.scorecard(summary, "sum", i.values[0], attachments(i)) : "I can't find that match any more.");
+        let summary;
+        return updateGraphic(i,images=>{
+            summary??=db.getMatch(i.guildId,Number(i.values[0]));
+            return summary ? views.scorecard(summary,"sum",i.values[0],images) : {content:"I can't find that match any more."};
+        },true);
     }
 };
 
@@ -212,6 +230,7 @@ async function handleInteraction(i) {
     } catch (error) {
         // 10062: the tap took too long to reach us. The player can simply press again.
         if (error?.code !== 10062) console.error("Button error:", error);
+        if (i.deferred && !i.replied && i.ephemeral) await i.editReply({content:"Couldn't load this card. Please try again."}).catch(()=>{});
         if (!i.replied && !i.deferred) await whisper(i, "Something went wrong. Please try again.").catch(() => {});
     }
 }

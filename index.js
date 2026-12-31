@@ -8,6 +8,7 @@ const flow = require("./systems/flow");
 const setup = require("./systems/setup");
 const discord = require("./systems/discord");
 const graphics = require("./utils/graphics");
+const metrics = require("./utils/metrics");
 const { handleCommand } = require("./commands");
 const { handleInteraction } = require("./commands/buttons");
 
@@ -17,6 +18,7 @@ if (!process.env.DISCORD_TOKEN?.trim() || process.env.DISCORD_TOKEN === "paste-y
 }
 
 const client = new Client({
+    rest: { globalRequestsPerSecond: config.REST_BUDGET },
     intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
@@ -28,6 +30,9 @@ const client = new Client({
     allowedMentions: { parse: ["users"], repliedUser: false }
 });
 discord.setClient(client);
+require("./systems/traffic").enable();
+client.rest.on("response", () => metrics.count("rest"));
+client.rest.on("rateLimited", () => metrics.count("limited"));
 if (!db.open()) process.exit(1);
 let ready = false;
 
@@ -51,10 +56,11 @@ client.once(Events.ClientReady, async () => {
     await graphics.start(config.RENDER_WORKERS);
     const saved = db.loadLobbies();
     for (const lobby of saved) {
-        store.lobbies.set(lobby.channelId, lobby);
+        store.registerSaved(lobby);
         const channel = await client.channels.fetch(lobby.channelId).catch(() => null);
         if (channel) require("./systems/permissions").report(channel);
     }
+    metrics.start(store.playing);
     ready = true;
     await Promise.allSettled(saved.map(async lobby => {
         if (!store.isCurrent(lobby)) return;

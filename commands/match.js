@@ -9,7 +9,7 @@ const views = require("../utils/views");
 const { findTarget } = require("./lobby");
 const { participants, findPlayer, captainOf, sideOf, canManage, teamName } = require("../systems/players");
 const { overs, plain, safe } = require("../utils/format");
-const { send, notice, settle } = require("./reply");
+const { send, notice, settle, done } = require("./reply");
 
 const playing = lobby => ["LIVE", "PAUSED"].includes(lobby?.match?.status);
 const NO_MATCH = "There's no match on yet.";
@@ -49,6 +49,15 @@ const handlers = {
         if (!target) return notice(message, `Use \`-next @player\` to choose your next ${kind === "bat" ? "batter" : "bowler"}, or tap the cap on the match card.`);
         const result = actions.nominate(lobby, user, kind, target.id);
         if (result.error) return notice(message, result.error);
+        if (result.selectedNow) {
+            // The live card handles the notification when this player is needed.
+            return send(message, {
+                content: `👑 ${views.tag(target)} ${kind === "bat" ? "comes in to bat" : "will bowl this over"}.`,
+                allowedMentions: {parse:[]}
+            });
+        }
+        if (!result.changed) return done(message);
+        if (!target.isBot) return send(message, views.readyUp(target,kind));
         return send(message, `👑 ${views.tag(target)} will ${kind === "bat" ? "bat next" : "bowl the next over"}.`);
     },
 

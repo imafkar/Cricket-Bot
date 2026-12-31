@@ -1,3 +1,4 @@
+const traffic=require("./traffic");
 // Runs a match in Discord: asks for numbers, waits, scores the ball, updates the card.
 const config = require("../config");
 const db = require("../database/db");
@@ -9,6 +10,7 @@ const store = require("./lobbies");
 const discord = require("./discord");
 const taps = require("./taps");
 const graphics = require("../utils/graphics");
+const avatars = require("../utils/avatars");
 const views = require("../utils/views");
 const { participants,participantSide,findPlayer, allPlayers, isAuto, teamName, other, sideOf, captainOf } = require("./players");
 const { safe, relative } = require("../utils/format");
@@ -85,20 +87,27 @@ function cardNotifications(match, previous) {
     };
 }
 
-/** Card updates run one at a time, and an update that is already out of date is skipped. */
-function showCard(lobby, { fresh = false } = {}) {
+/**
+ * Card updates run one at a time, and an update that is already out of date is skipped.
+ * hold = only edit the current card, and leave any new card and its ping for later.
+ */
+function showCard(lobby, { fresh = false, hold = false } = {}) {
     const r = rt(lobby), turn = ++r.draws;
     r.queue = r.queue.then(async () => {
-        if (!["LIVE", "PAUSED"].includes(lobby.match?.status) || !store.isCurrent(lobby)) return true;
+        if (turn <= r.retiredThrough || !["LIVE", "PAUSED"].includes(lobby.match?.status) || !store.isCurrent(lobby)) return true;
         if (!fresh && turn !== r.draws && lobby.cardId) return true;
         const match = lobby.match;
         const notifications = cardNotifications(match,r.pinged);
         const payload = await views.matchCard(lobby,discord.canAttach(lobby));
-        if (!store.isCurrent(lobby) || lobby.match !== match || !["LIVE","PAUSED"].includes(match.status)) return true;
+        if (turn <= r.retiredThrough || !store.isCurrent(lobby) || lobby.match !== match || !["LIVE","PAUSED"].includes(match.status)) return true;
         if (!fresh && turn !== r.draws && lobby.cardId) return true;
         const deliver = id => discord.liveCard(lobby, id, payload, r, () => ({
             ...views.matchCard(lobby,false), allowedMentions:payload.allowedMentions
         }));
+        if (hold && lobby.cardId) {
+            payload.allowedMentions = { parse: [] };
+            return Boolean(await deliver(lobby.cardId));
+        }
         // Edits don't notify anyone, so somebody who is newly needed gets a new card.
         const {current,users} = notifications(payload.content);
         payload.allowedMentions={parse:[],users};
@@ -114,22 +123,36 @@ function showCard(lobby, { fresh = false } = {}) {
         lobby.cardId = sent.id;
         r.pinged = current;
         r.chatter = 0;
-        if (old) await discord.remove(lobby, old);
+        if (old) void discord.remove(lobby, old); // play on while the old card goes
         store.save(lobby);
         return true;
     }).catch(error => { console.error("Could not draw the match card:", error); return false; });
     return r.queue;
 }
 
+/** Starts a card early. A failure is raised when the card is awaited, not while other cards are going out. */
+function prepare(build) {
+    const card = (async () => build())();
+    card.catch(() => {});
+    return card;
+}
+
 /** Take the live card away, for example at the end of an innings. */
-function retireCard(lobby) {
+function retireCard(lobby, posts) {
+    for (const inn of lobby.match.innings) graphics.cancel(inn);
     const r = rt(lobby);
-    ++r.draws;
+    // A pending pick update from the old innings must never post the chase twice.
+    r.retiredThrough=++r.draws;
     r.queue = r.queue.then(async () => {
         const id = lobby.cardId;
         lobby.cardId = null;
         r.pinged.clear();
-        await discord.remove(lobby, id);
+        r.strip=null;
+        graphics.release(lobby);
+        for(const inn of lobby.match.innings) graphics.release(inn);
+        if (posts?.length===1 && traffic.crowded() && taps.has(id) && await discord.keepOver(id,await posts[0])) {
+            posts.length=0;
+        } else void discord.remove(lobby,id,true);
         return true;
     }).catch(error => { console.error("Could not close the match card:", error); return false; });
     return r.queue;
@@ -333,15 +356,20 @@ async function tick(lobby, deadline, fresh = false) {
     const active = () => live(lobby) && lobby.match.nextAt === deadline && !lobby.match.ball && !lobby.match.choice;
     if (!active()) return;
     if (Date.now() >= deadline) return nextBall(lobby,{fresh});
+    // When busy, a tapped card counts down where it is, which is free. The next card is then
+    // posted once, already open, instead of being posted for the countdown and edited to open.
+    const busy = store.playing() >= config.QUIET_COUNTDOWN_AT;
+    const hold = busy && taps.has(lobby.cardId);
     // Keep the opening countdown update, skip cosmetic ticks when work backs up.
-    const ok = await showCard(lobby,{fresh});
+    const seconds=Math.ceil((deadline-Date.now())/1000);
+    const ok = await showCard(lobby,hold ? {hold} : {fresh});
     if (!active()) return;
     const left = deadline - Date.now();
-    if (!ok || left <= 0) return nextBall(lobby,{fresh:!ok});
+    if (!ok || left <= 0) return nextBall(lobby,{fresh:!ok || (hold && fresh)});
     // Anchor each tick to the absolute deadline so network time doesn't add up.
-    const costly = !taps.has(lobby.cardId) && store.playing() >= config.QUIET_COUNTDOWN_AT;
-    const wait = graphics.busy() || discord.busy() || costly ? left : (left % 1000) || 1000;
-    after(lobby,wait,()=>tick(lobby,deadline));
+    const costly = busy && !taps.has(lobby.cardId);
+    const wait = graphics.busy() || discord.busy() || costly ? left : Math.max(1,left-(seconds-1)*1000);
+    after(lobby,wait,()=>tick(lobby,deadline,hold && fresh));
 }
 
 /** Opens a new delivery, first applying queued substitutions and finding a legal bowler. */
@@ -447,9 +475,9 @@ async function finishBall(lobby, ball, catchResult) {
     if (event.newBowler && !event.named.bowler) wanted.push({ kind: "bowler" });
 
     const posts = [];
-    if (event.wicket) posts.push(views.wicketCard(lobby, inn, event.wicket, wicketAvatar(lobby,event.wicket.batterId)));
+    if (event.wicket) posts.push(views.wicketCard(lobby, inn, event.wicket, wicketAvatar(lobby,event.wicket.batterId),discord.canAttach(lobby)));
     for (const m of event.milestones) posts.push(views.milestoneCard(lobby, inn, m));
-    if (event.overEnd) posts.push(views.overCard(lobby, event.overEnd, pair, event.inningsEnd));
+    if (event.overEnd) posts.push(views.overCard(lobby, event.overEnd, pair, event.inningsEnd,discord.canAttach(lobby)));
     await wrapUp(lobby, { posts, wanted, inningsEnd: event.inningsEnd });
 }
 
@@ -470,15 +498,24 @@ async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) 
     // its complete state synchronously before the first Discord request.
     if (stage || posts.length || wanted.length) store.save(lobby);
 
-    if (stage) await retireCard(lobby);
-    for (const payload of posts) await announce(lobby, payload);
-    if (!live(lobby)) return;
     if (stage === "CHASE") {
-        const card = await views.breakCard(lobby, discord.canAttach(lobby));
-        if (!await discord.post(lobby,card) && card.files?.length) await discord.post(lobby, views.breakCard(lobby,false));
+        const end=traffic.beginEnding();
+        try {
+            const early=prepare(()=>views.breakCard(lobby,discord.canAttach(lobby)));
+            await retireCard(lobby,posts);
+            const over=await sendHighlights(lobby,posts);
+            if(!live(lobby))return;
+            const panel=await early;
+            if(!await sendGroup(lobby,[over,panel])) {
+                if(over)await announce(lobby,over);
+                await sendPanel(lobby,panel,0);
+            }
+        } finally {end();}
         if (live(lobby)) await beginInnings(lobby, config.BOT_BALL_DELAY_MS * 2);
         return;
     }
+    for (const payload of posts) await announce(lobby, payload);
+    if (!live(lobby)) return;
     const move = fresh || posts.length > 0;
     if (wanted.length && await askCaptains(lobby, wanted, { ms: config.CHOICE_MS, fresh: move })) return;
     await betweenBalls(lobby, move);
@@ -537,11 +574,11 @@ async function timeUp(lobby, ball) {
             lobby["captain"+side]=vc;delete lobby.vice[side];
         }
     }
-    if (result.wicket) posts.push(views.wicketCard(lobby, inn, result.wicket, wicketAvatar(lobby,result.wicket.batterId)));
+    if (result.wicket) posts.push(views.wicketCard(lobby, inn, result.wicket, wicketAvatar(lobby,result.wicket.batterId),discord.canAttach(lobby)));
     const serious = result.notes.filter(n => n.kind === "RETIRED" || n.kind === "REPLACED");
     if (serious.length) {
         const retired = serious.find(n => n.kind === "RETIRED");
-        posts.push(views.noteCard(serious, lobby, inn, retired && wicketAvatar(lobby,retired.id)));
+        posts.push(views.noteCard(serious, lobby, inn, retired && wicketAvatar(lobby,retired.id),discord.canAttach(lobby)));
     }
     if (match.idle >= config.IDLE_BALLS_BEFORE_PAUSE && !result.inningsEnd) {
         for (const payload of posts) await announce(lobby, payload);
@@ -628,8 +665,9 @@ function promptByDM(lobby, ball) {
         const range = engine.rangeFor(findPlayer(lobby, id), slot,inn,ball);
         const job = { bat: "You're batting.", bowl: "You're bowling.", cBat: "Save your wicket!", cField: "Take the catch!" }[slot];
         const code = pickCode(lobby);
+        const current=()=>lobby.match===match && match.ball===ball && isWaitingFor(lobby,id) && pickCode(lobby)===code;
         discord.getClient().users.fetch(id)
-            .then(user => isWaitingFor(lobby,id) && pickCode(lobby) === code && user.send(`**${safe(teamName(lobby, inn.batting), 30)} ${inn.score}/${inn.wickets}**\n${job} ${rules.detail(findPlayer(lobby,id),slot,inn,ball)}\nPlay in <#${lobby.channelId}> or reply with **${code} ${range.min}** (replace the last digit).`))
+            .then(user => current() && traffic.run(()=>current() && user.send(`**${safe(teamName(lobby, inn.batting), 30)} ${inn.score}/${inn.wickets}**\n${job} ${rules.detail(findPlayer(lobby,id),slot,inn,ball)}\nPlay in <#${lobby.channelId}> or reply with **${code} ${range.min}** (replace the last digit).`)))
             .catch(() => {}); // Closed DMs are fine: the buttons in the channel still work.
     }
 }
@@ -658,6 +696,10 @@ async function pause(lobby, reason = "Nobody was picking numbers.") {
 
 /** Ends a reconnect break automatically, or abandons a match paused for too long. */
 function armPausedTimeout(lobby) {
+    if(lobby.waitingForSlot){
+        const remaining=(lobby.match.reconnectUntil||0)-Date.now();
+        return after(lobby,Math.max(config.SLOT_RETRY_MS,remaining),()=>resume(lobby));
+    }
     if(lobby.match.reconnectUntil){
         return after(lobby,Math.max(1,lobby.match.reconnectUntil-Date.now()),()=>resume(lobby));
     }
@@ -673,7 +715,13 @@ function armPausedTimeout(lobby) {
 async function resume(lobby) {
     const match = lobby.match;
     if (match?.status !== "PAUSED" || !store.isCurrent(lobby)) return false;
+    if (!store.canEnter(lobby)) {
+        if (lobby.waitingForSlot || match.reconnectUntil)
+            after(lobby,config.SLOT_RETRY_MS,()=>resume(lobby));
+        return false;
+    }
     clearTimers(lobby);
+    delete lobby.waitingForSlot;
     match.status = "LIVE";
     delete match.reconnectUntil;
     match.idle = 0;
@@ -716,6 +764,7 @@ function setAuto(lobby, player, on) {
 
 /** Drops a match without recording anything. */
 async function cancel(lobby) {
+    for (const inn of lobby.match?.innings || []) graphics.cancel(inn);
     if (lobby.match) lobby.match.status = "CANCELLED";
     clearTimers(lobby);
     const card = lobby.cardId;
@@ -730,6 +779,7 @@ async function cancel(lobby) {
 
 /** Starts a match from a completed toss. Ranked games reject players on an AFK cooldown. */
 async function startMatch(lobby) {
+    if (!store.canEnter(lobby)) return { error: store.grounds };
     const { winner, decision } = lobby.toss;
     if(subs.ranked(lobby)){
         for(const p of allPlayers(lobby)){
@@ -739,6 +789,7 @@ async function startMatch(lobby) {
     }
     const setup = engine.createMatch(lobby, decision === "BAT" ? winner : other(winner));
     if (setup.error) return setup;
+    delete lobby.waitingForSlot;
     lobby.match = setup.match;
     lobby.match.pending = openingChoices;
     lobby.started = true;
@@ -755,6 +806,7 @@ async function startMatch(lobby) {
 
 /** Reuses the lobby with a new id, so buttons from the tied match stop working. */
 async function startSuperOver(lobby) {
+    if (store.full()) return { error: store.grounds };
     // The side that batted second bats first, as in the real thing.
     const setup = engine.createMatch(lobby, engine.cur(lobby.match).batting, { overs: 1, maxWickets: 2, superOver: true });
     if (setup.error) return setup;
@@ -801,8 +853,43 @@ function record(lobby, summary) {
     });
 }
 
-/** Saves the result first, then posts the final cards. A failed save pauses the match. */
-async function finish(lobby, { posts = [] } = {}) {
+// Wickets, milestones and notices keep their original order. Only an
+// immediately adjacent last-over image can travel with the innings panel.
+async function sendHighlights(lobby,posts) {
+    for(const [i,p] of posts.entries()){
+        const card=await p;
+        if(i===posts.length-1 && traffic.crowded() && card.files?.[0]?.name?.startsWith("over."))return card;
+        await announce(lobby,card);
+    }
+    return null;
+}
+
+async function sendPanel(lobby,card,index){
+    if(!await discord.post(lobby,card) && card.files?.length)
+        await discord.post(lobby,views.inningsPanel(lobby,index,"full",false));
+}
+
+// Use the same files, embeds, buttons, content and mentions. Text fallback,
+// intervening notices or rejected uploads use the separate delivery path.
+async function sendGroup(lobby,parts){
+    const cards=parts.filter(Boolean);
+    if(cards.length<2 || cards.some(c=>!c.files?.length))return false;
+    const files=cards.flatMap(c=>c.files);
+    const embeds=cards.flatMap(c=>c.embeds);
+    const components=cards.flatMap(c=>c.components || []);
+    if(files.length>10 || embeds.length>10 || components.length>5 ||
+        files.reduce((n,f)=>n+f.attachment.length,0)>8*1024*1024)return false;
+    const {fallback,...last}=cards.at(-1);
+    return Boolean(await discord.post(lobby,{...last,files,embeds,components}));
+}
+
+async function finish(lobby, options) {
+    const end=traffic.beginEnding();
+    try { return await closeMatch(lobby,options); }
+    finally { end(); }
+}
+
+async function closeMatch(lobby, { posts = [] } = {}) {
     const match = lobby.match;
     match.nextAt = null;
     match.status = "DONE";
@@ -811,6 +898,10 @@ async function finish(lobby, { posts = [] } = {}) {
     lobby.finishedAt = Date.now();
 
     const summary = views.summarise(lobby);
+    // The image depends on final figures, not the database ID or practice footer.
+    // Overlap worker rendering with the commit. Never publish a failed save.
+    const images=discord.canAttach(lobby), last=match.innings.length-1;
+    const mainImage=images?prepare(()=>graphics.draw("resultImage",[summary])):null;
     let matchId = null;
     try {
         matchId = db.commitGame(lobby, () => {
@@ -825,15 +916,25 @@ async function finish(lobby, { posts = [] } = {}) {
     store.release(lobby, true);
     store.remember(lobby);
 
-    await retireCard(lobby);
-    await discord.remove(lobby, lobby.messageId);
-    lobby.messageId = null;
-    for (const payload of posts) await announce(lobby, payload);
-    // The last innings has no break after it, so its batting and bowling go out before the result.
-    const last = match.innings.length - 1;
-    if (match.innings[last].balls) {
-        const card=await views.inningsPanel(lobby,last,"full",discord.canAttach(lobby));
-        if(!await discord.post(lobby,card)&&card.files.length)await discord.post(lobby,views.inningsPanel(lobby,last,"full",false));
+    const panel = match.innings[last].balls ? prepare(() => views.inningsPanel(lobby, last, "full", images)) : null;
+    const closing = prepare(async () => {
+        const avatar = images ? avatarOf(participants(lobby).find(p => p.id === summary.potm?.id)) : null;
+        return lobby.match === match ? views.resultCard(lobby, summary, { matchId, avatar, images, mainImage }) : null;
+    });
+    await retireCard(lobby,posts);
+    void discord.remove(lobby,lobby.messageId,true);
+    lobby.messageId=null;
+    const over=await sendHighlights(lobby,posts);
+    const grouped=panel && (over || traffic.crowded()) &&
+        !(matchId && !summary.practice && Object.keys(match.incidents||{}).length);
+    let sent=false;
+    if(grouped){
+        const [innings,result]=await Promise.all([panel,closing]);
+        if(result && lobby.match===match)sent=await sendGroup(lobby,[over,innings,result]);
+    }
+    if(!sent){
+        if(over)await announce(lobby,over);
+        if(panel)await sendPanel(lobby,await panel,last);
     }
     if(matchId && !summary.practice && match.incidents){
         const notices=Object.keys(match.incidents).map(id=>{
@@ -842,9 +943,9 @@ async function finish(lobby, { posts = [] } = {}) {
         });
         if(notices.length)await discord.post(lobby,{content:notices.join("\n"),allowedMentions:{parse:[]}});
     }
-    const avatar = await avatarOf(participants(lobby).find(p=>p.id===summary.potm?.id));
-    if (lobby.match !== match) return;
-    const sent = await discord.post(lobby, await views.resultCard(lobby, summary, { matchId, avatar }));
+    const card = await closing;
+    if (!card || lobby.match !== match) return; // a Super Over has already started
+    if(!sent)sent=await discord.post(lobby, card);
     // No permission to attach files? Send the same result as text.
     if (!sent) await discord.post(lobby, await views.resultCard(lobby, summary, { matchId, images: false }));
     if (lobby.cupId) await require("./cup").announce(lobby);
@@ -858,7 +959,7 @@ function wicketAvatar(lobby,id) {
 /** Bound both Discord user lookup and image download. Cards have local fallbacks. */
 async function avatarOf(player, timeout = 3000) {
     if (!player || player.isBot) return null;
-    const signal = AbortSignal.timeout(timeout);
+    const signal = AbortSignal.timeout(timeout), started = Date.now();
     try {
         const user = await Promise.race([
             discord.getClient().users.fetch(player.id),
@@ -866,8 +967,7 @@ async function avatarOf(player, timeout = 3000) {
         ]);
         if (!user || signal.aborted) return null;
         const url = user.displayAvatarURL({ extension: "png", size: 256, forceStatic: true });
-        const response = await fetch(url, { signal });
-        return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+        return await avatars.get(url, Math.max(1, timeout - (Date.now() - started)));
     } catch { return null; }
 }
 
