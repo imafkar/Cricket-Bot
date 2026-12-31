@@ -75,7 +75,8 @@ async function pass(lobby,player) {
     lobby["captain"+side] = player.id;
     lobby["captain"+side+"Set"] = true;
     if (!lobby.started) {
-        if (!lobby.toss?.decision) lobby.toss = null;
+        const t = lobby.toss;
+        if (t && !t.decision && (t.winner || t.callerTeam) === side && t.actingCaptain !== player.id) lobby.toss = null;
         return setup.refresh(lobby);
     }
     const inn = engine.cur(lobby.match);

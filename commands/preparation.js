@@ -36,11 +36,12 @@ function settings(l){
     const id=a=>code(l,"host",a);
     const sizes=Array.from({length:config.MAX_TEAM-config.MIN_TEAM+1},(_,i)=>i+config.MIN_TEAM)
         .filter(n=>n>=Math.max(l.teamA.length,l.teamB.length));
-    return card("Match settings","Choose overs, squad size and bot difficulty. Changes save immediately.",
+    const balanced=l.teamA.length===l.teamB.length && l.teamA.length>=(l.teamSize||config.MIN_TEAM);
+    return card("Match settings","Tap **Teams** for names and abbreviations. Changes save immediately.",
         menu(id("overs"),"Overs",Array.from({length:config.MAX_OVERS},(_,i)=>opt(i+1,plural(i+1,"over"),l.overs===i+1))),
         menu(id("size"),"Players per team",[opt(0,"Flexible · 4–11 per side",!l.teamSize),...sizes.map(n=>opt(n,n+"v"+n,n===l.teamSize))]),
         menu(id("level"),"Bot difficulty",config.DIFFICULTIES.map(k=>({...opt(k,"Bots · "+k,k===l.difficulty),...signature.option("bots")}))),
-        row(button(id("names"),"Team names & abbreviations"),button(id("close"),"Close")));
+        row(button(id("fill"),"Fill bots",green,{icon:"bots",disabled:balanced}),button(id("names"),"Teams"),button(id("close"),"Close")));
 }
 function names(l){
     const fields=[];
@@ -97,7 +98,7 @@ function captain(l,s,page="home",draft="",moving=""){
     }
     const counts=ROLE_ORDER.map(r=>ROLE_INFO[r].name+" "+team.filter(p=>p.role===r).length).join(" · ");
     return card("Captain · "+title,counts+"\n"+list(order)+"\n-# ◆ Bot · Ready is optional",
-        row(button(id("roles"),"Roles",blue),button(id("order"),"Batting",ButtonStyle.Secondary,{icon:"bat"}),button(id("bowling"),"Bowling",ButtonStyle.Secondary,{icon:"bowl"})),
+        row(button(id("roles"),"Roles",blue),button(id("order"),"Batting",ButtonStyle.Secondary,{icon:"willow"}),button(id("bowling"),"Bowling",ButtonStyle.Secondary,{icon:"bowl"})),
         row(button(id("ready"),ready(l,s)?"Unready":"Ready",green),button(id("auto"),"Auto lineup"),button(id("reset"),"Reset")),
         row(button(id("close"),"Close")));
 }
@@ -129,6 +130,13 @@ async function handle(i,[s,stamp,a,x,y],{lobby:l,user}){
             const result=await work;
             const payload={content:result?.error||"Match started.",components:[],embeds:[]};
             return i.editReply?i.editReply(payload):i.update(payload);
+        }
+        if(a==="fill"){
+            const result=actions.fill(l,user);
+            if(result.error)return fail(result.error);
+            const panel=settings(l);
+            panel.embeds[0].setDescription("Added "+plural(result.added,"bot")+" · "+l.teamA.length+"v"+l.teamB.length+". Changes saved.");
+            return i.update(panel);
         }
         if(a==="names")return i.showModal(names(l));
         if(a==="rename"){

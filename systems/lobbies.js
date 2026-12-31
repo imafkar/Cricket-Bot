@@ -99,8 +99,10 @@ function settle(lobby) {
         }
         if (!team.some(p => p.id === lobby.vice?.[side] && p.id !== lobby[key])) delete lobby.vice?.[side];
     }
-    // An unfinished toss may be waiting on somebody who has just moved.
-    if (lobby.toss && !lobby.toss.decision) lobby.toss = null;
+    // A late join or a bot fill must not invalidate the captain's visible choice.
+    const t = lobby.toss;
+    if (t && !t.decision && (!lobby.captainA || !lobby.captainB ||
+        t.actingCaptain !== lobby["captain" + (t.winner || t.callerTeam)])) lobby.toss = null;
 }
 
 let lastJoin = 0; // always increasing, so the longest-waiting player is never in doubt

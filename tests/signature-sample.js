@@ -58,6 +58,19 @@ function squadIcon(k){
     }
 }
 function draw(key){
+    if(key==="join" || key==="leave"){
+        g.scale(32/24,32/24);
+        path("M12 2H3V22H12","#ffda65",3);
+        if(key==="join"){g.translate(30,0);g.scale(-1,1);}
+        path("M8 12H22M16 6L22 12L16 18",white,3.2);
+        return;
+    }
+    if(key==="start"){
+        const play="M6 2L29 16L6 30Z";
+        path(play,"#ffda60");
+        path(play,"#062259",2.4);
+        return;
+    }
     if (["willow","gloves","alr","cap","scout"].includes(key)) return squadIcon(key);
     if(/^\d$/.test(key)){
         circle(16,16,15.9,key==="4"?cyan:key==="6"?gold:white);

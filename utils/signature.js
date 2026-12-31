@@ -2,7 +2,7 @@
 const path = require("node:path");
 const digits = ["0","1","2","3","4","5","6"];
 const keys = [...digits, "bat","bowl","heads","tails","captain","score","stats",
-    "settings","switch","award","bots","gloves","break","cap","willow","alr","scout"];
+    "settings","switch","award","bots","gloves","break","cap","willow","alr","scout","join","leave","start"];
 const emojiName = key => "mw05_" + key;
 const file = key => path.join(__dirname,"../assets/signature",emojiName(key)+".png");
 let icons = new Map();
@@ -40,7 +40,7 @@ const menuIcons = {
     start:"bat",scoring:"score",protection:"captain",shots:"6",catches:"gloves",
     host:"settings",captain:"cap",scout:"scout",match:"bowl",team:"switch",afk:"break",
     modes:"bots",cups:"award",records:"stats",leaderboards:"award",ranking:"stats",
-    commands:"score",trouble:"settings",overview:"score",batting:"bat",bowling:"bowl",
+    commands:"score",trouble:"settings",overview:"score",batting:"willow",bowling:"bowl",
     fielding:"gloves",pressure:"6",form:"stats",awards:"award",ranks:"award",
     impact:"stats",progress:"stats",rivals:"switch",deliveries:"bowl",hall:"award",
     clutch:"6",rankings:"award"

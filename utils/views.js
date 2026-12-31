@@ -23,15 +23,15 @@ const sideColor = side => (side === "A" ? C.teamA : C.teamB);
 const DOT = { A: "🔴", B: "🔵" };
 const signature = require("./signature");
 const buttonIcons = {
-    "lb:join":"bat", "lb:switch":"switch", "lb:captain":"cap", "lb:settings":"settings",
-    "lb:fill":"bots", "ts:HEADS":"heads", "ts:TAILS":"tails", "ts:BAT":"bat", "ts:BOWL":"bowl",
+    "lb:join":"join", "lb:leave":"leave", "lb:start":"start", "lb:switch":"switch", "lb:captain":"cap", "lb:settings":"settings",
+    "lb:fill":"bots", "ts:HEADS":"heads", "ts:TAILS":"tails", "ts:BAT":"willow", "ts:BOWL":"bowl",
     "mt:score":"score", "mt:captain":"cap", "mt:scout":"scout", "mt:history":"gloves", "np:break":"break", rm:"switch"
 };
 const button = (id, label, style = ButtonStyle.Secondary, extra = {}) => {
     const pick = id.startsWith("pk:");
     const icon = signature.icon(pick ? label : extra.icon || buttonIcons[id]);
     const b = new ButtonBuilder().setCustomId(id).setStyle(style);
-    const iconOnly = (pick && icon) || buttonIcons[id] === "cap";
+    const iconOnly = ((pick || extra.iconOnly) && icon) || buttonIcons[id] === "cap";
     if (!iconOnly) b.setLabel(label);
     if (icon || extra.emoji) b.setEmoji(icon || extra.emoji);
     if (extra.disabled) b.setDisabled(true);
@@ -81,7 +81,7 @@ function lobbyCard(lobby, images = true) {
     const next = lobby.started ? "Match in progress" : lobby.toss && !ready.toss ? "Waiting for the toss decision"
         : uneven && Math.max(lobby.teamA.length,lobby.teamB.length) >= config.MIN_TEAM ? "Balance the teams to continue"
         : ready.teams && !ready.sized ? "Fill both squads to "+lobby.teamSize+" players"
-        : !ready.teams ? duel ? "Join to challenge the host" : "Join or fill both squads"
+        : !ready.teams ? duel ? "Join to challenge the host" : ready.toss ? "Need "+(lobby.teamSize||config.MIN_TEAM)+" per side · Settings → Fill bots" : ""
         : !ready.overs ? "Choose overs in Settings"
         : !ready.toss ? "Host or captain, toss the coin"
         : lobby.quick ? "Starting match" : "Ready to start";
@@ -91,7 +91,9 @@ function lobbyCard(lobby, images = true) {
         const description = "Host <@"+lobby.hostId+">"+(lobby.started?"":" · Closes "+f.relative(lobby.expiresAt))
             +(lobby.teamSize&&!lobby.started?"\nTarget · "+lobby.teamSize+"v"+lobby.teamSize:"")
             +(marks.length?"\n✓ Ready · "+marks.map(s=>codes[s]).join(" · "):"");
-        const e=embed(next,description,lobby.started ? C.muted : C.brand);
+        const classic=!duel && !lobby.quick && !lobby.started;
+        const hint=classic && !ready.all && next ? "\n"+next : "";
+        const e=embed(classic?"Match Lobby":next,description+hint,lobby.started ? C.muted : C.brand);
         const payload={content:"",embeds:[e],components:[],attachments:[],files:[]};
         if(image) {
             const alt=teams.map(t=>t.name+" ("+t.code+"): "+t.players.map(p=>
@@ -108,16 +110,15 @@ function lobbyCard(lobby, images = true) {
             e.addFields({name:"Match setup",value:"Overs **"+(lobby.overs || "not set")+"**  ·  Toss **"+toss+"**"});
         }
         if(lobby.started || lobby.quick) return payload;
-        const start=button("lb:start",duel?"Start duel":"Start match",ButtonStyle.Success,{disabled:!ready.all,emoji:"▶️"});
-        const tossButton=button("lb:toss",ready.toss?"Toss complete":"Toss",ButtonStyle.Primary,
-            {icon:ready.toss?null:"heads",emoji:ready.toss?"✅":"🪙",disabled:!ready.tossEligible||!ready.overs||!!lobby.toss});
-        const join=button("lb:join",duel?"Join duel":"Join",ButtonStyle.Success,{emoji:"🏏",disabled:!joinable});
-        const leave=button("lb:leave","Leave");
-        payload.components=duel?[row(join,leave),row(ready.toss?start:tossButton)]:[
-            row(join,button("lb:switch","Switch"),leave),
-            row(button("lb:captain","Captain",ButtonStyle.Secondary,{emoji:"🧢"}),button("lb:settings","Settings",ButtonStyle.Secondary,{emoji:"⚙️"})),
-            row(button("lb:fill","Fill bots",ButtonStyle.Secondary,{emoji:"🤖",disabled:full}),tossButton),
-            row(start)
+        const action=ready.toss
+            ? button("lb:start",duel?"Start duel":"Start",ButtonStyle.Success,{disabled:!ready.all,emoji:"▶️"})
+            : button("lb:toss","Toss",ButtonStyle.Primary,{icon:"heads",emoji:"🪙",disabled:!ready.tossEligible||!ready.overs||!!lobby.toss});
+        const join=button("lb:join",duel?"Join duel":"Join",ButtonStyle.Success,{iconOnly:true,disabled:!joinable});
+        const leave=button("lb:leave","Leave",ButtonStyle.Danger,{iconOnly:true});
+        payload.components=duel?[row(join,leave),row(action)]:[
+            row(join,button("lb:switch","Switch",ButtonStyle.Secondary,{iconOnly:true}),leave),
+            row(button("lb:captain","Captain",ButtonStyle.Secondary,{emoji:"🧢"}),
+                button("lb:settings","Settings",ButtonStyle.Secondary,{iconOnly:true}),action)
         ];
         return payload;
     });
@@ -161,7 +162,7 @@ function tossCard(lobby, images = true) {
         return {
             content: captain.isBot ? "" : `<@${captain.id}>`, embeds: [e], ...image,
             components: captain.isBot ? [] : [row(
-                button("ts:BAT", "Bat first", ButtonStyle.Success, { emoji: "🏏" }),
+                button("ts:BAT", "Bat first", ButtonStyle.Success),
                 button("ts:BOWL", "Bowl first", ButtonStyle.Primary, { emoji: "🎯" })
             )]
         };
@@ -561,7 +562,7 @@ function scorecard(summary, page, key, images = true) {
         const bat = summary.innings.findIndex(inn => inn.batting === side);
         const bowl = summary.innings.findIndex(inn => inn.bowling === side);
         const links = [];
-        if (bat >= 0) links.push([String(bat+1), codes[side]+" batting","bat"]);
+        if (bat >= 0) links.push([String(bat+1), codes[side]+" batting","willow"]);
         if (bowl >= 0) links.push(["b"+(bowl+1), codes[side]+" bowling","bowl"]);
         return links;
     }).filter(links => links.length);
@@ -722,7 +723,7 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
     }
     components.push(row(new StringSelectMenuBuilder().setCustomId("profile:"+user.id+":"+scope)
         .setPlaceholder("Choose a stats category").addOptions(Object.entries(profile.topics)
-            .map(([value,label])=>({value,label,...(value==="shots"?signature.option("bat"):signature.topic(value)),default:value===page})))));
+            .map(([value,label])=>({value,label,...(value==="shots"?signature.option("willow"):signature.topic(value)),default:value===page})))));
     if(page!=="overview"){
         profile.detail(e,page,c,labels[scope]);
         if(!images)return payload;

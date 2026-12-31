@@ -13,9 +13,9 @@ const PAGES = {
 \`-quick 5 6\`  5 overs, 6 a side
 
 **Play with friends**
-1. \`-c\` opens a lobby. Friends press **Join**
+1. \`-c\` opens a lobby. Friends tap the green door to join
 2. **Settings** sets the overs. \`-fill\` adds bots if you're short
-3. **Toss**, then **Start match** and confirm
+3. Tap **Toss**. After the decision, tap **Start** and confirm
 
 **How a ball works**
 The batter and bowler each secretly tap a number on the match card. You have 30 seconds.
@@ -104,7 +104,9 @@ The fielder can tap **History** to see the batter's last five catch picks this i
     },
     host: {
         label: "Lobby and hosting", emoji: "🔑", hint: "Set up a classic match",
-        text: `**Lobby buttons** · Join, Switch and Leave manage seats. **Settings** (host or admin) sets overs, team size, bot difficulty, names and abbreviations. **Fill bots** tops up both sides. ◆ marks a bot, and a human can take a bot's seat.
+        text: `**Top row** · Green door joins, arrows switch sides, red door leaves. ◆ marks a bot. Humans can take filler seats.
+**Bottom row** · Cap for captain controls, gear for host/admin settings, then **Toss** or **Start**.
+**Settings** · Choose overs, size and difficulty. **Teams** edits names and abbreviations. **Fill bots** balances the squads.
 
 **To start** you need overs set, the toss done, and equal teams of 4–11. Only the host can confirm. Changing the roster means reviewing again.
 
@@ -129,7 +131,7 @@ The fielder can tap **History** to see the batter's last five catch picks this i
     },
     captain: {
         label: "Toss and lineups", emoji: "🧢", hint: "Roles, batting order, bowling plans",
-        text: `**Toss** · Needs overs set and equal teams. A captain, host or admin can start it. Call **Heads** (MW logo) or **Tails** (T). The winner chooses bat or bowl. You can keep preparing teams afterwards.
+        text: `**Toss** · Needs overs set and equal teams. A captain, host or admin can start it. Call **Heads** (MW logo) or **Tails** (T). The winner picks **Bat first** or **Bowl first**. Each choice has two minutes. Joining or filling seats keeps the choice open while the acting captain stays in place and both teams have captains. After the toss, **Start** replaces **Toss**. You can still join.
 
 **Tap the cap** to manage your side. Player menus show BAT (bat), WK (gloves), ALR (bat and ball) and BOWL (ball).
 • **Roles** · choose each role group, then **Save roles**

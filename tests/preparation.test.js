@@ -32,6 +32,9 @@ test("early toss survives filling and the host reviews a fresh, balanced roster"
     await w.press(l["captain"+l.toss.callerTeam],"ts:HEADS");
     await w.press(l["captain"+l.toss.winner],"ts:BAT");
     const winner=l.toss.winner;
+    const early=views.lobbyCard(l,false);
+    assert.match(early.embeds[0].data.description,/Fill bots/);
+    assert.equal(early.components[1].components[2].data.disabled,true);
     assert.equal(l.started,false);
     assert.equal(w.channel.live.get(l.toss.messageId).components.length,0);
     assert.match((await open(w,"start")).content,/team/i);
@@ -63,7 +66,8 @@ test("host settings support team identity, difficulty and eleven-a-side fill",as
     assert.deepEqual(modal.components.map(r=>r.components[0].label).filter(label=>label.includes("Abbreviation")),["Team A Abbreviation (optional)","Team B Abbreviation (optional)"]);
     await w.press("1",modal.custom_id,{fields:{teamAName:"Northern Lights",teamBName:"Southern Stars",teamACode:"NL",teamBCode:""}});
     assert.deepEqual([l.overs,l.teamSize,l.difficulty,l.teamACode,l.teamBName],[12,11,"expert","NL","Southern Stars"]);
-    await w.press("1","lb:fill");
+    panel=await tap(w,await open(w,"settings"),"fill");
+    assert.equal(control(panel,"fill").disabled,true);
     assert.equal(l.teamB.length,11);
     const roles=await tap(w,await open(w,"captain"),"roles");
     assert.deepEqual(roles.components.slice(0,4).map(r=>r.components[0].max_values),[4,1,2,4]);
@@ -98,7 +102,7 @@ test("private role swaps, batting moves, readiness and bowling preferences persi
     assert.equal(new Set(l.plans.A.order).size,5);
     assert.equal(l.plans.A.opening,id);
     const rows=views.lobbyCard(l,false).components;
-    assert.deepEqual(rows.map(r=>r.components.length),[3,2,2,1]);
+    assert.deepEqual(rows.map(r=>r.components.length),[3,3]);
 });
 
 test("live keypad, private nominations, human invite and reconnect break",async t=>{

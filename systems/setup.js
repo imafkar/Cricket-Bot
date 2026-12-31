@@ -87,6 +87,7 @@ function awaitCaptain(lobby, toss, side, answer) {
 
 async function startToss(lobby) {
     const toss = lobby.toss = { uid: require("node:crypto").randomBytes(4).toString("hex"), stage: "CALL", callerTeam: flip("A", "B"), call: null, result: null, winner: null, decision: null, messageId: null };
+    toss.actingCaptain = captainOf(lobby,toss.callerTeam);
     refresh(lobby);
     const card = views.tossCard(lobby, discord.canAttach(lobby));
     let sent = await discord.post(lobby, card);
@@ -100,10 +101,13 @@ async function startToss(lobby) {
 async function callToss(lobby, call) {
     const toss = lobby.toss;
     if (!toss || toss.stage !== "CALL" || !store.isCurrent(lobby)) return;
+    // Stop the call deadline before the GIF upload. The winner gets a fresh clock.
+    clearTimeout(tossTimers.get(lobby));
     toss.stage = "DECIDE";
     toss.call = call;
     toss.result = flip("HEADS", "TAILS");
     toss.winner = call === toss.result ? toss.callerTeam : other(toss.callerTeam);
+    toss.actingCaptain = captainOf(lobby,toss.winner);
     store.save(lobby);
     await updateToss(lobby, toss);
     if (activeToss(lobby, toss)) awaitCaptain(lobby, toss, toss.winner, () => decideToss(lobby, flip("BAT", "BOWL")));
@@ -150,10 +154,15 @@ async function restore(lobby) {
     }
     const toss = lobby.toss;
     if (toss && !toss.decision) {
-        toss.uid = require("node:crypto").randomBytes(4).toString("hex");
+        // Preserve the same pending choice on restart, including already-visible buttons.
+        toss.actingCaptain = captainOf(lobby,toss.winner || toss.callerTeam);
+        toss.uid ??= require("node:crypto").randomBytes(4).toString("hex");
         await updateToss(lobby,toss);
-        if (toss.stage === "CALL") awaitCaptain(lobby,toss,toss.callerTeam,() => callToss(lobby,flip("HEADS","TAILS")));
-        else awaitCaptain(lobby,toss,toss.winner,() => decideToss(lobby,flip("BAT","BOWL")));
+        if (!store.isCurrent(lobby) || lobby.started) return;
+        if (activeToss(lobby,toss)) {
+            if (toss.stage === "CALL") awaitCaptain(lobby,toss,toss.callerTeam,() => callToss(lobby,flip("HEADS","TAILS")));
+            else awaitCaptain(lobby,toss,toss.winner,() => decideToss(lobby,flip("BAT","BOWL")));
+        }
     }
     if (lobby.quick && !toss && lobby.mode === "chase") lobby.toss = {winner:"A",decision:"BAT",stage:"DONE"};
     if (lobby.quick && lobby.toss?.decision) return begin(lobby);

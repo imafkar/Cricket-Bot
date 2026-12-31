@@ -59,9 +59,13 @@ test("mobile lobby, coin faces, live keypad, catches, help and scorecard use the
     };
     const plain=normal(views.lobbyCard(l,false));
     signature.useEmojis(pack);
-    assert.deepEqual(rows(views.lobbyCard(l,false)).slice(0,3),[
-        ["bat","switch","Leave"],["cap","settings"],["bots","heads"]
+    assert.deepEqual(rows(views.lobbyCard(l,false)),[
+        ["join","switch","leave"],["cap","settings","heads"]
     ]);
+    const buttons=normal(views.lobbyCard(l,false)).components.flatMap(r=>r.components);
+    assert.deepEqual(buttons.map(b=>b.label),[undefined,undefined,undefined,undefined,undefined,"Toss"]);
+    assert.deepEqual(buttons.map(b=>b.style),[3,2,4,2,2,1]);
+    assert.deepEqual(plain.components[0].components.map(b=>b.label),["Join","Switch","Leave"]);
     const ids=c=>normal(c).components.flatMap(r=>r.components.map(b=>b.custom_id));
     assert.deepEqual(ids(views.lobbyCard(l,false)),ids(plain));
     l.toss={stage:"CALL",uid:"123",callerTeam:"A"};
@@ -70,7 +74,9 @@ test("mobile lobby, coin faces, live keypad, catches, help and scorecard use the
     assert.ok(fs.existsSync(call.files[0].attachment));
     assert.equal(views.tossCard(l,false).files.length,0);
     Object.assign(l.toss,{stage:"DECIDE",call:"HEADS",result:"HEADS",winner:"A"});
-    assert.deepEqual(rows(views.tossCard(l)),[["bat","bowl"]]);
+    assert.deepEqual(rows(views.tossCard(l)),[["willow","bowl"]]);
+    Object.assign(l.toss,{stage:"DONE",decision:"BAT"});
+    assert.deepEqual(rows(views.lobbyCard(l,false))[1],["cap","settings","start"]);
     l.match=engine.createMatch(l,"A").match;
     l.match.ball={phase:"BALL",id:1,bat:null,bowl:null,deadline:Date.now()+30000};
     const card=views.matchCard(l,false);
@@ -80,7 +86,7 @@ test("mobile lobby, coin faces, live keypad, catches, help and scorecard use the
         ["mw05_willow","mw05_gloves","mw05_alr","mw05_bowl"]);
     assert.ok(ids(card)[0].startsWith("pk:1B:0~"));
     assert.equal(normal(card).components[1].components[0].style,2);
-    assert.deepEqual(rows(views.scorecard(views.summarise(l),"1","live",false)),[["bat"],["bowl"],["stats","score"]]);
+    assert.deepEqual(rows(views.scorecard(views.summarise(l),"1","live",false)),[["willow"],["bowl"],["stats","score"]]);
     Object.assign(l.match.ball,{phase:"CATCH",options:2,fielderId:"2",cBat:null,cField:null});
     assert.deepEqual(rows(views.matchCard(l,false)),[["1","2"],["cap","score","gloves"]]);
     const help=normal(helpCard("match"));

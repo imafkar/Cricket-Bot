@@ -112,7 +112,7 @@ async function toss(lobby, user) {
     if (lobby.started) return { error: running };
     const ready = store.readiness(lobby);
     if (!ready.tossEligible) return { error: teamSizeError(lobby)||"Both teams need a captain." };
-    if (lobby.toss) return { error: lobby.toss.decision ? "The toss is done. Press **Start match**." : "The toss is already happening." };
+    if (lobby.toss) return { error: lobby.toss.decision ? "The toss is done. Press **Start**." : "The toss is already happening." };
     if (!ready.overs) return { error: "Choose the number of overs first." };
     await setup.startToss(lobby);
     return { ok: true };

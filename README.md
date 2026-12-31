@@ -1,5 +1,7 @@
 # Mid Wicket 3.4.0
 
+Planning ahead? See the [multi-server tournament roadmap](ROADMAP.md) for proposed features, rollout stages and testing requirements.
+
 See [career rankings, seasons and profile pages](RANKINGS.md) for signed performance scoring, qualification, cap winners and the new analysis views. Use **-help ranking** in Discord.
 
 See the [match rules and examples](RULES.md) and [command list](COMMANDS.md). In Discord, use **-help protection** for repeat penalties and **-help afk** for recovery.
@@ -31,7 +33,7 @@ In a private test channel try **-help**, then **-quick 2 4 normal**. The bot use
 
 The live graphic stacks two broadcast strips in chat. The first shows the teams, score, overs and batters. The arrow marks the striker. The second shows run rate, bowling figures and six deliveries. Set **WIDE_SCORE_STRIP** to true in config.js for a single horizontal strip. See [chat](samples/live.png) and [wide](samples/wide.png) previews. Above it is one line saying what to do now. The number buttons stay in place between balls and switch off during the three-second countdown. To change the countdown, set **NEXT_BALL_MS** in config.js. Zero skips it.
 
-**Design 05 mobile controls** · [Preview the lobby, cap and keypad](samples/mobile-layout.png) or [see the role icons](samples/scout-roles.png). On startup the bot fetches its own Discord application emojis. It creates missing `mw05_` entries from **assets/signature/** in the background. It never edits existing entries or uses server emoji slots. The number icons switch together when all seven numbers are available. New cards and edits pick up icons automatically. If an upload fails, the next startup retries missing files.
+**Design 05 mobile controls** · [Mobile preview](samples/mobile-layout.png) · [Lobby guide](COMMANDS.md#mobile-lobby) · [Role icons](samples/scout-roles.png). The classic lobby has two rows. The green door joins, the arrows switch sides and the red door leaves. The cap opens captain controls. The gear opens Settings including Fill bots. Toss becomes Start after the decision. New application emojis are `mw05_join`, `mw05_leave` and `mw05_start`. Bat first uses the existing bat-only `mw05_willow`. Missing door icons fall back to text. On startup the bot fetches its own Discord application emojis. It creates missing `mw05_` entries from **assets/signature/** in the background. It never edits existing entries or uses server emoji slots. The number icons switch together when all seven numbers are available. New cards and edits pick up icons automatically. If an upload fails, the next startup retries missing files.
 
 Set `MW_EMOJI_UPLOAD=0` to use existing icons without creating any. With `CRICKET_TEXT_ONLY=1` the bot skips the emoji setup. To regenerate the artwork locally with canvas installed, run `node tests/signature-sample.js`. The toss buttons and `node tests/toss-sample.js` animation share the same coin drawing.
 

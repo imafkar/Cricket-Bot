@@ -34,7 +34,7 @@ function teamCodes(lobby) {
 function teamSizeError(lobby) {
     const a = lobby.teamA.length, b = lobby.teamB.length;
     if (lobby.mode === "duel") return a === 1 && b === 1 ? null : "A duel needs one player on each side.";
-    if (a !== b) return "Teams must be equal (currently " + a + " vs " + b + "). Wait for more players or use **Fill bots**.";
+    if (a !== b) return "Teams must be equal (currently " + a + " vs " + b + "). Wait for more players or ask the host to use **Settings → Fill bots**.";
     if (a < config.MIN_TEAM || a > config.MAX_TEAM)
         return "Each team needs " + config.MIN_TEAM + " to " + config.MAX_TEAM + " players.";
     return null;
