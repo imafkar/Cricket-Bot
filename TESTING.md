@@ -96,3 +96,23 @@ These checks need a real Discord test server and were not run against the user's
 Run `node --test tests/preparation.test.js tests/toss.test.js tests/innings.test.js`. On mobile, complete an early toss, fill to 11, edit a role group, move an opener and select an opening bowler. Have the host open the confirmation, switch a player and verify the stale confirmation fails. Confirm a fresh review. Check the keypad with large text, the private catch history, the shared innings tabs and attachment fallback.
 
 **npm run performance** times every graphic, then plays 200 all-human 11v11 matches against a pretend Discord and ends them together. It takes about a minute. Pass a match count and seconds to change it, for example **node tests/performance.js 50 20**. It counts Discord requests but cannot measure real delivery or rate limits.
+
+## Multiplayer audit
+
+`npm test` includes the isolated regression probes and a small exhaustive bowling rotation comparison. Run the other checks in [AUDIT.md](AUDIT.md) separately. Treat a nonzero exit as a failure. Check fuzz cancellation reasons separately from completed matches.
+
+```sh
+node tests/performance.js 200 --matches --overlap --limited
+node tests/performance.js 200 120 --matches --turnover --limited
+node tests/performance.js 200 600 --matches --limited
+```
+
+Overlap holds 47 live sends and two innings breaks across the forfeit boundary. Turnover uses one-over games with replacement lobbies and checks for a result and award per game. The ten-minute test uses regular 20-over matches. All use a temporary SQLite database and simulated Discord. Keep real Discord verification separate.
+
+## Role and catch coverage
+
+Run `node --test tests/preferences.test.js tests/signature.test.js tests/preparation.test.js` for claims, server isolation, automatic promotion, captain locks, role changes, jersey controls, saved event retrieval and paging. The race test in `tests/bot.test.js` checks for one recorded chance per resolved ball. The channel cleanup check allows exactly one extra alert per drop.
+
+Run `node tests/performance.js 200 --matches --drops --limited` to put 200 active 11v11 matches at the catch choice on a matched six. The simulated striker chooses 1 and the assigned bowler as fielder chooses 2. Verify one alert, one recorded drop, one ball and three runs in every channel before simultaneous closure. This measures time until the last next-ball state, including countdown and the simulated transport. It does not measure client display latency.
+
+For mobile, notifications, permissions and host recovery use [the private server checklist](DISCORD-CHECKLIST.md).

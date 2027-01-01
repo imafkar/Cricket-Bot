@@ -8,6 +8,7 @@ const { monitorEventLoopDelay } = require("node:perf_hooks");
 const [count = 200, seconds = 30] = process.argv.slice(2).filter(a => !a.startsWith("-")).map(Number);
 const NETWORK_MS = 80;
 const limited=process.argv.includes("--limited"), burst=process.argv.includes("--burst");
+const turnover=process.argv.includes("--turnover");
 let nextSend=0, collecting=burst;
 const metrics=require("../utils/metrics");
 
@@ -68,13 +69,43 @@ async function request(kind, payload) {
     const file = payload?.files?.[0];
     return { id: payload?.id || String(++seq), attachments: file ? [{ id: "1", name: file.name, filename: file.name, url: "https://example.org/x" }] : [] };
 }
+// Mark only attachments produced by the forfeit itself. A send queued before
+// shutdown can finish after collection starts, including an innings break.
+const ending=new (require("node:async_hooks").AsyncLocalStorage)();
+const closingFiles=new WeakSet(), visibleLive=new Set();
+const completedImages=new Map();
+const post=discord.post;
+discord.post=(l,p)=>{
+    if(ending.getStore()===l)for(const f of p.files||[])closingFiles.add(f);
+    if(!turnover || !p.files?.some(f=>f.name.startsWith("result.")))return post(l,p);
+    return post(l,p).then(message=>{
+        if(message){
+            if(!p.files.some(f=>f.name.startsWith("player.")))throw Error("Missing award "+l.id);
+            completedImages.set(l,1+(completedImages.get(l)||0));
+        }
+        return message;
+    });
+};
+const tappedId=route=>route.split("/").at(-3).split("_").at(-1);
+let archived=0;
+function trackEdit(id,files){
+    if(files?.some(f=>f.name.startsWith("live.")))visibleLive.add(id);
+    // keepOver replaces the live strip with a permanent, non-interactive recap.
+    if(files?.some(f=>f.name.startsWith("over.")) && visibleLive.delete(id))archived++;
+}
 function channel(id) {
-    const c = { posts: [], send: async p => { const m = await request("send", p); if(collecting)c.posts.push({at:performance.now(),files:(p.files||[]).map(f=>f.name)}); return m; }, messages: {
-        edit: async (id, p) => ({ ...await request("edit", p), id }), delete: () => request("delete") } };
+    const c = { posts: [], drops:0, send: async p => {
+        const m = await request("send", p);
+        if(p.embeds?.[0]?.data?.title?.startsWith("DROPPED"))c.drops++;
+        const files=p.files||[];
+        if(files.some(f=>f.name.startsWith("live.")))visibleLive.add(m.id);
+        if(collecting)c.posts.push({id:m.id,at:performance.now(),closing:files.some(f=>closingFiles.has(f)),files:files.map(f=>f.name)});
+        return m; }, messages: {
+        edit: async (id, p) => {const m=await request("edit", p); trackEdit(id,p.files); return {...m,id};}, delete: async id => {await request("delete");visibleLive.delete(id);} } };
     channels.set(id, c);
 }
 function tap(lobby) {
-    const i = { token: "t" + ++seq, applicationId: "1", message: { id: lobby.cardId }, client: { options: Options.createDefault() } }; // as the real client has
+    const i = { token: "t" + ++seq + "_" + lobby.cardId, applicationId: "1", message: { id: lobby.cardId }, client: { options: Options.createDefault() } }; // as the real client has
     taps.remember(i, request("tap"));
 }
 
@@ -125,8 +156,16 @@ async function runMatches(){
     };
     const traffic=require("../systems/traffic");
     traffic.enable();
-    taps.rest.patch = (route, { body, files }) => request("tap edit", { ...body, files });
-    taps.rest.post = () => request("tap"); taps.rest.delete = route => request(route.endsWith("@original") ? "tap delete" : "tap");
+    taps.rest.patch = async (route, { body, files }) => {
+        const id=tappedId(route);
+        const m=await request("tap edit", { ...body, files });
+        trackEdit(id,files);
+        return {...m,id};
+    };
+    taps.rest.post = () => request("tap"); taps.rest.delete = async route => {
+        await request(route.endsWith("@original") ? "tap delete" : "tap");
+        if(route.endsWith("@original"))visibleLive.delete(tappedId(route));
+    };
     discord.setClient({ channels: { fetch: async id => channels.get(id) }, users: { fetch: async id => ({ id, displayAvatarURL: () => "https://cdn.discordapp.com/avatars/" + id + ".png" }) } });
     const avatar = require("./sample-avatar")();
     globalThis.fetch = async () => { calls.avatar = (calls.avatar || 0) + 1; await wait(NETWORK_MS); return new Response(avatar); };
@@ -137,11 +176,14 @@ async function runMatches(){
         channel(id);
         const l = store.createLobby({ guildId: "perf", channelId: id, hostId: n + "00" });
         for (let p = 0; p < 22; p++) store.addPlayer(l, { id: n + String(p).padStart(2, "0"), name: "Player " + n + " " + p });
-        l.overs = 20;
+        l.overs = turnover?1:20;
         l.toss = { winner: "A", decision: "BAT", stage: "DONE" };
         return l;
     };
     const lobbies=Array.from({length:count},(_,n)=>make(n));
+    const allGames=new Set(lobbies);
+    if (process.argv.includes("--drops")) return dropTest(lobbies);
+    if (process.argv.includes("--overlap")) return overlapTest(lobbies);
     if (process.argv.includes("--audit")) {
         // Two new games, one unopened chase, all remaining games in play.
         // --played is the control group with no empty innings.
@@ -180,6 +222,7 @@ async function runMatches(){
             completedBalls+=l.match.innings.reduce((s,i)=>s+i.balls,0);
             completed++;
             const replacement=lobbies[n]=make(n);
+            if(turnover)allGames.add(replacement);
             flow.startMatch(replacement).then(r=>{
                 if(r?.error)throw Error(r.error);
                 return play(replacement,stop);
@@ -201,7 +244,83 @@ async function runMatches(){
     await wait(5500);
     clearInterval(watch);
     console.log("completed",completed,"peak play RSS MB",Math.round(peakRSS/1048576));
-    await closeMatches(lobbies);
+    if(!turnover)return closeMatches(lobbies);
+    await closeMatches(lobbies.filter(l=>store.isCurrent(l)));
+    const until=Date.now()+30000;
+    while(completedImages.size<allGames.size && Date.now()<until)await wait(100);
+    const errors=[...allGames].filter(l=>completedImages.get(l)!==1);
+    console.log("turnover",completed,"replacements,",allGames.size,"games,",errors.length,"missing or duplicate result sets");
+    if(!completed || errors.length)throw Error("Turnover audit failed");
+}
+
+// Release the private choices together through the same scheduler as a normal turn.
+async function dropTest(lobbies){
+    const engine=require("../systems/engine");
+    for(const l of lobbies){
+        const m=l.match=engine.createMatch(l,"A").match;
+        l.started=true;
+        const i=engine.cur(m);
+        m.ball={id:++m.ballSeq,phase:"CATCH",bat:6,bowl:6,cBat:null,cField:null,
+            fielderId:i.bowler,options:3,deadline:Date.now()+180000,locked:false};
+    }
+    const start=performance.now();
+    for(const l of lobbies){
+        const i=engine.cur(l.match);
+        if(!flow.submit(l,i.striker,1).ok || !flow.submit(l,i.bowler,2).ok)throw Error("Pick rejected");
+    }
+    while(!lobbies.every(l=>channels.get(l.channelId).drops && l.match.ball?.phase==="BALL")){
+        if(performance.now()-start>60000)throw Error("Drop alert or next turn missing");
+        await wait(30);
+    }
+    for(const l of lobbies){
+        const i=engine.cur(l.match);
+        if(i.chances.length!==1 || i.chances[0].caught || i.score!==3 || i.balls!==1 ||
+            channels.get(l.channelId).drops!==1)throw Error("Incorrect drop in "+l.channelId);
+    }
+    console.log(lobbies.length,"single drop alerts and next turns",ms(performance.now()-start));
+    return closeMatches(lobbies);
+}
+
+// Reproduce the historical 49 mismatches without depending on network timing.
+// Hold already requested sends until the instant of a synchronized forfeit.
+async function overlapTest(lobbies){
+    if(lobbies.length<49)throw Error("Use at least 49 matches for --overlap");
+    const engine=require("../systems/engine");
+    const gate=Promise.withResolvers();
+    const blocked=[];
+    let waiting=0;
+    const live=discord.liveCard,send=discord.post;
+    discord.liveCard=async(...args)=>{
+        waiting++;
+        await gate.promise;
+        return live(...args);
+    };
+    discord.post=async(l,p)=>{
+        if(!ending.getStore() && p.files?.some(f=>f.name.startsWith("innings."))){
+            waiting++;
+            await gate.promise;
+        }
+        return send(l,p);
+    };
+    for(const [n,l] of lobbies.entries()){
+        l.started=true;
+        const m=l.match=engine.createMatch(l,"A").match;
+        const boundary=n===47||n===48;
+        for(let j=0;j<(boundary?119:1);j++)engine.applyBall(l,m,{bat:2,bowl:3});
+        m.ball={id:++m.ballSeq,phase:"BALL",bat:null,bowl:null,cBat:null,cField:null,deadline:Date.now()+180000,locked:false};
+        if(n<47)blocked.push(flow.showCard(l,{fresh:true}));
+        if(boundary){
+            const i=engine.cur(m);
+            flow.submit(l,i.striker,2);
+            flow.submit(l,i.bowler,3);
+        }
+    }
+    const until=Date.now()+30000;
+    while(waiting<49 && Date.now()<until)await wait(10);
+    if(waiting!==49)throw Error("Expected 49 pending sends, got "+waiting);
+    const closing=closeMatches(lobbies);
+    gate.resolve();
+    await Promise.all([closing,...blocked]);
 }
 
 // Compare filenames per channel. An extra image in one game must never
@@ -218,12 +337,12 @@ async function closeMatches(lobbies){
         await Promise.all(lobbies.map(async l=>{
             const channel=l.channelId, inn=l.match.innings.at(-1);
             const wanted=inn.balls ? ["innings","bowling","result","player"] : ["result","player"];
-            if(!await flow.forfeit(l,"A")){
+            if(!await ending.run(l,()=>flow.forfeit(l,"A"))){
                 failures.push({channel,reason:"forfeit not accepted"});
                 return;
             }
             ends.push(performance.now()-started);
-            const files=channels.get(channel).posts.flatMap(p=>p.files.map(f=>f.replace(/\.(webp|png)$/,"")));
+            const files=channels.get(channel).posts.filter(p=>p.closing).flatMap(p=>p.files.map(f=>f.replace(/\.(webp|png)$/,"")));
             for(const name of files)counts[name]=(counts[name]||0)+1;
             const detail={channel,innings:inn.number,balls:inn.balls,files};
             if(!inn.balls)empty.push(detail);
@@ -236,6 +355,19 @@ async function closeMatches(lobbies){
         "final images",received,"of",expected,"text fallback",metrics.snapshot().totals.textOnly||0);
     console.log("by type",counts,"empty innings",empty.length,"examples",JSON.stringify(empty.slice(0,5)));
     await drainCleanup(started);
+    const overlap={};
+    for(const l of lobbies){
+        const extra=channels.get(l.channelId).posts.filter(p=>!p.closing).flatMap(p=>p.files.map(f=>f.split(".")[0]));
+        for(const name of extra)overlap[name]=(overlap[name]||0)+1;
+        const panels=extra.filter(n=>["innings","bowling"].includes(n));
+        if(extra.some(n=>["result","player"].includes(n)) ||
+            (panels.length && (l.match.innings.length!==2 || l.match.innings[1].balls || panels.join()!=="innings,bowling")))
+            failures.push({channel:l.channelId,extra});
+    }
+    console.log("overlapping sends",overlap,"archived overs",archived,"live images left after cleanup",visibleLive.size);
+    if(process.argv.includes("--overlap") && (overlap.live!==47 || overlap.innings!==2 || overlap.bowling!==2))
+        throw Error("Unexpected overlap counts");
+    if(visibleLive.size)throw Error("Stale live messages: "+[...visibleLive].slice(0,5));
     if(failures.length)throw Error(failures.length+" closing mismatches: "+JSON.stringify(failures.slice(0,5)));
 }
 async function cleanup(file){

@@ -111,7 +111,8 @@ function open(file = path.join(__dirname, "cricketbot.db")) {
         db = new Database(file);
         db.exec("PRAGMA journal_mode = WAL;");
         migrate();
-        db.exec(`CREATE TABLE IF NOT EXISTS afk_events (
+        db.exec(`CREATE TABLE IF NOT EXISTS role_preferences (guild TEXT, player TEXT, first TEXT NOT NULL, second TEXT, PRIMARY KEY(guild,player));
+        CREATE TABLE IF NOT EXISTS afk_events (
           guild TEXT, player TEXT, game TEXT, at INTEGER,
           PRIMARY KEY(guild,player,game))`);
         checkpoint = db.prepare(`INSERT INTO live_lobbies (channel_id,data,saved_at) VALUES (?,?,?)
@@ -327,7 +328,17 @@ function cooldown(guild,player,now=Date.now()){
     const until=last+[0,0,10,30,120,360][Math.min(5,n)]*60000;
     return until>now?until:0;
 }
+function rolePreference(guild,player) {
+    return db?.prepare("SELECT first,second FROM role_preferences WHERE guild=? AND player=?").get(guild,player);
+}
+function savePreference(guild,player,first,second=null) {
+    if(!db)throw Error("Storage unavailable");
+    if(!first)return db.prepare("DELETE FROM role_preferences WHERE guild=? AND player=?").run(guild,player);
+    db.prepare("INSERT OR REPLACE INTO role_preferences VALUES(?,?,?,?)").run(guild,player,first,second);
+}
+
 module.exports = {
+    rolePreference, savePreference,
     careerEntry,seasonEntry,profilePage,profileRanks,logAbsence,cooldown,
     LEADERBOARDS, open, close, backup, ratings, headToHead, commitGame, loadFinished, cup, available, recordMatch, setResult, career, leaderboard, history, getMatch,
     saveLobby, deleteLobby, loadLobbies

@@ -178,7 +178,7 @@ const handlers = {
         for (const side of ["A", "B"]) {
             const mine = targets.filter(t => sideOf(lobby, t.id) === side);
             if (!mine.length) continue;
-            const result = assignRoles(teamOf(lobby, side), mine, role);
+            const result = assignRoles(teamOf(lobby, side), mine, role,lobby.teamSize||undefined);
             if (!result.success) {
                 for (const [p, r, manual] of before) { p.role = r; p.manualRole = manual; }
                 return notice(message, result.error);
@@ -186,7 +186,7 @@ const handlers = {
             swaps.push(...result.swaps);
         }
         for(const side of ["A","B"])require("../systems/preparation").reconcile(lobby,side);
-        await setup.refresh(lobby);
+        await setup.refresh(lobby,{silentRoles:true});
         const show = r => `${ROLE_INFO[r].emoji} **${ROLE_INFO[r].name}**`;
         return send(message, targets.map(t => {
             const swap = swaps.find(s => s.targetId === t.id);

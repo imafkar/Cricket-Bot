@@ -60,12 +60,12 @@ test("mobile lobby, coin faces, live keypad, catches, help and scorecard use the
     const plain=normal(views.lobbyCard(l,false));
     signature.useEmojis(pack);
     assert.deepEqual(rows(views.lobbyCard(l,false)),[
-        ["join","switch","leave"],["cap","settings","heads"]
+        ["join","switch","leave","jersey"],["cap","settings","heads"]
     ]);
     const buttons=normal(views.lobbyCard(l,false)).components.flatMap(r=>r.components);
-    assert.deepEqual(buttons.map(b=>b.label),[undefined,undefined,undefined,undefined,undefined,"Toss"]);
-    assert.deepEqual(buttons.map(b=>b.style),[3,2,4,2,2,1]);
-    assert.deepEqual(plain.components[0].components.map(b=>b.label),["Join","Switch","Leave"]);
+    assert.deepEqual(buttons.map(b=>b.label),[undefined,undefined,undefined,undefined,undefined,undefined,"Toss"]);
+    assert.deepEqual(buttons.map(b=>b.style),[3,2,4,1,2,2,1]);
+    assert.deepEqual(plain.components[0].components.map(b=>b.label),["Join","Switch","Leave","Role"]);
     const ids=c=>normal(c).components.flatMap(r=>r.components.map(b=>b.custom_id));
     assert.deepEqual(ids(views.lobbyCard(l,false)),ids(plain));
     l.toss={stage:"CALL",uid:"123",callerTeam:"A"};

@@ -59,6 +59,7 @@ test("real toss buttons survive joins, filling and recovery but cannot answer a 
     const winner=l["captain"+toss.winner];
     await w.press(winner,choice);
     assert.equal(toss.decision,"BAT");
+    l.toss=null;
     await setup.startToss(l);
     assert.match((await w.press(winner,choice)).replies[0].content,/expired/);
     assert.equal(l.toss.stage,"CALL");

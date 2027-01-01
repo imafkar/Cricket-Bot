@@ -88,7 +88,14 @@ function settle(lobby) {
     if (lobby.mode === "duel") return;
     for (const side of ["A", "B"]) {
         const team = teamOf(lobby, side), key = `captain${side}`;
-        autoAssignRoles(team);
+        for(const p of team){
+            if(p.isBot || p.claimSide===side)continue;
+            if(p.claimSide)p.manualRole=false;
+            p.claimSide=side;
+            p.preference=db.rolePreference(lobby.guildId,p.id)||null;
+            p.firstClaim=p.secondClaim=lobby.claimSeq=(lobby.claimSeq||0)+1;
+        }
+        autoAssignRoles(team,lobby.teamSize||team.length);
         require("./preparation").reconcile(lobby,side);
         const current = team.find(p => p.id === lobby[key]);
         if (!current) lobby[`${key}Set`] = false;
@@ -257,11 +264,27 @@ function rematchLobby(old, hostId) {
     for (const key of ["teamAName", "teamBName", "teamACode", "teamBCode", "captainA", "captainB", "captainASet", "captainBSet", "overs", "teamSize", "difficulty", "dm", "mode", "target"]) {
         lobby[key] = old[key];
     }
-    const copy = p => ({ ...p, auto: false, autoUsed: false });
+    lobby.claimSeq=old.claimSeq||0;
+    const copy = p => {
+        const next={...p,auto:false,autoUsed:false,manualRole:false};
+        if(!p.isBot && p.claimSide){
+            const pref=db.rolePreference(lobby.guildId,p.id)||null;
+            for(const k of ["first","second"])if(pref?.[k]!==p.preference?.[k])next[k+"Claim"]=++lobby.claimSeq;
+            next.preference=pref;
+        }
+        return next;
+    };
     lobby.teamA = old.teamA.map(copy);
     lobby.teamB = old.teamB.map(copy);
-    settle(lobby);
+    if(lobby.mode==="duel" && lobby.captainB===hostId){
+        // Duel join and leave always treat B as the challenger seat.
+        for(const [a,b] of [["teamA","teamB"],["captainA","captainB"],["captainASet","captainBSet"],
+            ["teamAName","teamBName"],["teamACode","teamBCode"]]){
+            [lobby[a],lobby[b]]=[lobby[b],lobby[a]];
+        }
+    }
     lobby.plans = structuredClone(old.plans || {});
+    settle(lobby);
     return lobby;
 }
 

@@ -109,14 +109,15 @@ function lobbyCard(lobby, images = true) {
             });
             e.addFields({name:"Match setup",value:"Overs **"+(lobby.overs || "not set")+"**  ·  Toss **"+toss+"**"});
         }
-        if(lobby.started || lobby.quick) return payload;
+        if(lobby.started || (lobby.quick && lobby.toss)) return payload;
         const action=ready.toss
             ? button("lb:start",duel?"Start duel":"Start",ButtonStyle.Success,{disabled:!ready.all,emoji:"▶️"})
             : button("lb:toss","Toss",ButtonStyle.Primary,{icon:"heads",emoji:"🪙",disabled:!ready.tossEligible||!ready.overs||!!lobby.toss});
+        if(lobby.quick){ payload.components=[row(action)]; return payload; }
         const join=button("lb:join",duel?"Join duel":"Join",ButtonStyle.Success,{iconOnly:true,disabled:!joinable});
         const leave=button("lb:leave","Leave",ButtonStyle.Danger,{iconOnly:true});
         payload.components=duel?[row(join,leave),row(action)]:[
-            row(join,button("lb:switch","Switch",ButtonStyle.Secondary,{iconOnly:true}),leave),
+            row(join,button("lb:switch","Switch",ButtonStyle.Secondary,{iconOnly:true}),leave,button("lb:jersey","Role",ButtonStyle.Primary,{icon:"jersey",iconOnly:true})),
             row(button("lb:captain","Captain",ButtonStyle.Secondary,{emoji:"🧢"}),
                 button("lb:settings","Settings",ButtonStyle.Secondary,{iconOnly:true}),action)
         ];
@@ -370,6 +371,52 @@ function batterBanner(lobby, inn, id, how) {
 }
 
 /** Every wicket gets a picture. It's drawn by the bot and attached, so there's no link to break. */
+const chanceBall=n=>Math.floor((n-1)/6)+"."+((n-1)%6+1);
+function mark(key,fallback){
+    const e=signature.icon(String(key));
+    return e?"<:"+e.name+":"+e.id+">":fallback;
+}
+function chanceLine(summary,c){
+    const who=id=>{
+        const p=summary.players[id];
+        return p?(p.isBot?"◆ ":"")+f.safe(p.name,18)+(p.role==="wk"&&id===c.fielderId?" (wk)":""):"—";
+    };
+    const action=c.caught?"caught":c.miss==="fielder"?"missed":"dropped";
+    const detail=c.fielderId?who(c.fielderId)+" "+action+" "+who(c.batterId):"No fielder · "+who(c.batterId);
+    const miss=c.miss?" · "+({batter:"Batter AFK",both:"Both AFK",fielder:"Fielder AFK"})[c.miss]:"";
+    return "**"+chanceBall(c.ball)+"**  "+detail+miss+"\n"+mark(c.shot,c.shot)+" → "+
+        (c.caught?"OUT":"+"+c.runs)+" · "+c.score+"/"+c.wickets+" · b "+who(c.bowlerId);
+}
+function dropCard(lobby,inn,c){
+    const field=activePlayer(lobby,c.fielderId),batter=activePlayer(lobby,c.batterId);
+    const heading=!field?"NO FIELDER":c.miss?"MISSED CHANCE · AFK":"DROPPED";
+    const who=field?(field.isBot?"◆ ":"")+f.safe(catcherName(field),28)+(c.miss?" missed ":" dropped "):"";
+    const body=who+"**"+f.safe(batter.name)+" "+c.batterRuns+"* ("+c.balls+")**\n"+
+        mark(c.shot,c.shot)+" → **+"+c.runs+"** · "+teamCodes(lobby)[inn.batting]+" **"+c.score+"/"+c.wickets+
+        "** · b "+f.safe(activePlayer(lobby,c.bowlerId).name);
+    return {embeds:[embed(heading+" · "+chanceBall(c.ball),mark("gloves","🧤")+" "+body,0xffaa36)]};
+}
+function fielding(summary,key,index,start=0){
+    const inn=summary.innings[index],events=inn.chances||[];
+    const taken=events.filter(c=>c.caught).length;
+    const runs=events.reduce((n,c)=>n+c.runs,0);
+    const rate=events.length?(100*taken/events.length).toFixed(1)+"%":"—";
+    const lines=["**"+taken+" caught** · "+(events.length-taken)+" dropped · "+rate,
+        events.length+" chances · "+runs+" runs from drops","",
+        ...events.slice(start,start+5).map(c=>chanceLine(summary,c))];
+    if(!events.length)lines.push(inn.chances?"No chances yet.":"Catch history unavailable for this innings.");
+    const card=embed(f.safe(summary.teams[inn.bowling])+" · Fielding",lines.join("\n"),sideColor(inn.bowling))
+        .setAuthor({name:"MID WICKET  •  SCORECARD"})
+        .setFooter({text:"Innings "+(index+1)+" · Page "+(start/5+1)+" of "+Math.max(1,Math.ceil(events.length/5))});
+    const link=(page,label,off=false)=>button("sc:"+key+":"+page,label,ButtonStyle.Secondary,{disabled:off});
+    const nav=[link("sum","Analysis")];
+    if(summary.innings.length>1)nav.push(link("field"+(1-index)+"-0","Innings "+(2-index)));
+    const components=[row(...nav)];
+    if(events.length>5)components.push(row(link("field"+index+"-"+Math.max(0,start-5),"Previous",!start),
+        link("field"+index+"-"+(start+5),"Next",start+5>=events.length)));
+    return {embeds:[card],components,files:[],attachments:[]};
+}
+
 function wicketCard(lobby, inn, wicket, avatar = null, images=true) {
     const st = inn.stats[wicket.batterId], batter = findPlayer(lobby, wicket.batterId);
     const fielder = findPlayer(lobby, wicket.fielderId), bowler = findPlayer(lobby, wicket.bowlerId);
@@ -391,6 +438,11 @@ function wicketCard(lobby, inn, wicket, avatar = null, images=true) {
         }
         const files = [png(image,fileName(image,"wicket"), `Out! ${batter.name} ${st.runs} off ${st.balls}. ${how}. ${facts.team} ${score}. Strike rate ${facts.rate}`)];
         const embeds = [new EmbedBuilder().setColor(C.wicket).setImage(link(image,"wicket"))];
+        if(fielder){
+            const c=inn.chances?.at(-1);
+            const afk=c?.miss==="both"?" · Both AFK":c?.miss==="batter"?" · Batter AFK":"";
+            embeds[0].setTitle("CAUGHT · "+chanceBall(inn.balls)+" · "+score+afk);
+        }
         const gif = GIFS[fielder ? (fielder.role === "wk" && GIFS.keeper ? "keeper" : "caught") : bowler ? "bowled" : ""];
         if (gif) {
             embeds.push(new EmbedBuilder().setColor(C.wicket).setImage("attachment://moment.gif"));
@@ -466,6 +518,7 @@ function inningsPanel(lobby,index,page="full",images=true){
     const control=(id,label,icon,on)=>button("innings:"+lobby.id+":"+index+":"+id,label,
         on?ButtonStyle.Primary:ButtonStyle.Secondary,{disabled:on,icon});
     const components=[row(control("full","Scorecard","score",!analysis),control("analysis","Analysis","stats",analysis))];
+    if(analysis)components.push(row(button("sc:live-"+lobby.id+":field"+index+"-0","Fielding",ButtonStyle.Secondary,{icon:"gloves"})));
     const finish=({embeds,files=[]})=>{
         // Images carry the title on the first card. Text pages already have their own heading.
         if(files.length)embeds[0].setTitle(title);
@@ -557,6 +610,8 @@ function scorecard(summary, page, key, images = true) {
     page = String(page);
     if (key === "live" && summary.uid) key = "live-" + summary.uid;
     const codes = summary.codes || teamCodes({teamAName:summary.teams.A, teamBName:summary.teams.B});
+    const field=/^field([01])-(\d+)$/.exec(page);
+    if(field && summary.innings[field[1]])return fielding(summary,key,+field[1],+field[2]);
     // Group by side while preserving the innings number in each page ID.
     const teamRows = ["A","B"].map(side => {
         const bat = summary.innings.findIndex(inn => inn.batting === side);
@@ -574,6 +629,7 @@ function scorecard(summary, page, key, images = true) {
     if (!groups.flat().some(([id]) => id === page)) page = "1";
     const components = groups.map(group => row(...group.map(([id, label, icon]) =>
         button(`sc:${key}:${id}`, label, id === page ? ButtonStyle.Primary : ButtonStyle.Secondary, { icon, disabled: id === page }))));
+    if(page==="sum")components.push(row(button("sc:"+key+":field"+(summary.innings.length-1)+"-0","Fielding",ButtonStyle.Secondary,{icon:"gloves"})));
     if (page === "so") summary = summary.deciders.at(-1);
     const index = page.endsWith("2") ? 1 : 0;
     const bowling = page.startsWith("b");
@@ -824,5 +880,5 @@ module.exports = {
     embed, row, button, tag, name, readyUp,
     lobbyCard: (l,images) => scoped(l, lobbyCard(l,images)), tossCard: (l,images) => scoped(l, tossCard(l,images)), matchCard: liveCard, overCard, wicketCard, milestoneCard, noteCard,
     startCard, inningsCard, breakCard, inningsPanel, resultCard: async (l,...args) => scoped(l, await resultCard(l,...args)),
-    summarise, scorecard, captainPanel: (l,u,out) => scoped(l,captainPanel(l,u,out)), statsCard, leaderboardCard, historyCard
+    dropCard, summarise, scorecard, captainPanel: (l,u,out) => scoped(l,captainPanel(l,u,out)), statsCard, leaderboardCard, historyCard
 };

@@ -133,6 +133,16 @@ function draw(key){
 const {keys,emojiName}=require("../utils/signature");
 fs.mkdirSync("assets/signature",{recursive:true});
 for(const key of keys){
+    // The approved jersey is a separate master, not drawn by draw().
+    if(key==="jersey"){
+        const {loadImage}=require("@napi-rs/canvas");
+        loadImage("samples/mobile-concept/jersey.png").then(image=>{
+            const badge=createCanvas(128,128);
+            badge.getContext("2d").drawImage(image,0,0,128,128);
+            fs.writeFileSync("assets/signature/"+emojiName(key)+".png",badge.toBuffer("image/png"));
+        });
+        continue;
+    }
     g.clearRect(0,0,32,32);
     g.save();draw(key);g.restore();
     fs.writeFileSync("assets/signature/"+emojiName(key)+".png",canvas.toBuffer("image/png"));

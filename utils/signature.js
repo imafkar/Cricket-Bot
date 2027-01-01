@@ -2,7 +2,7 @@
 const path = require("node:path");
 const digits = ["0","1","2","3","4","5","6"];
 const keys = [...digits, "bat","bowl","heads","tails","captain","score","stats",
-    "settings","switch","award","bots","gloves","break","cap","willow","alr","scout","join","leave","start"];
+    "settings","switch","award","bots","gloves","break","cap","willow","alr","scout","join","leave","start","jersey"];
 const emojiName = key => "mw05_" + key;
 const file = key => path.join(__dirname,"../assets/signature",emojiName(key)+".png");
 let icons = new Map();

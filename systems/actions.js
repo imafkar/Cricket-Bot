@@ -106,6 +106,7 @@ function setDifficulty(lobby, user, level = config.DIFFICULTIES[(config.DIFFICUL
 }
 
 async function toss(lobby, user) {
+    if(!store.isCurrent(lobby))return {error:"That lobby is closed."};
     const side = sideOf(lobby, user.id);
     if (!canManage(lobby, user) && !(side && captainOf(lobby,side) === user.id))
         return { error: "Only a captain, host or admin can start the toss." };
@@ -205,7 +206,7 @@ function nominate(lobby, user, kind, id) {
         if (!engine.availableBatters(inn).includes(id)) return { error: inn.deferred?.[id] ? "That player must wait until the end of the order." : "That player is already batting." };
         inn.nextBatter = id;
     } else {
-        if (!engine.availableBowlers(inn).includes(id)) return { error: "Choose an available bowler with quota remaining who did not bowl this over." };
+        if (!engine.availableBowlers(inn).includes(id)) return { error: "Choose an available bowler with quota remaining who did not bowl this over and leaves a legal rotation." };
         if (id === inn.bowler) return { error: "They're bowling this over, so they can't bowl the next one." };
         inn.nextBowler = id;
     }

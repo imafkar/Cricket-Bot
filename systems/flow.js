@@ -31,7 +31,7 @@ function clearTimers(lobby) {
     const r = rt(lobby);
     clearTimeout(r.timer);
     clearTimeout(r.reminder);
-    r.timer = r.reminder = null;
+    r.timer = r.reminder = r.phaseToken = null;
     if (r.nudgeId) { discord.remove(lobby, r.nudgeId); r.nudgeId = null; }
 }
 
@@ -215,6 +215,7 @@ async function closeChoice(lobby, choice, timedOut) {
             delete lobby.vice[t.side];
             t.captain=vc;
             inn.missedChoices[t.side]=0;
+            if(isAuto(findPlayer(lobby,vc))){ t.done=true; continue; }
             match.choice=choice;
             return displayChoice(lobby,choice,config.CHOICE_MS);
         }
@@ -289,6 +290,7 @@ const isReady = (lobby, ball) => slotsOf(lobby, ball).every(([slot]) => ball[slo
 async function openPhase(lobby, ball, { fresh, delay }) {
     const r = rt(lobby);
     clearTimers(lobby);
+    const token = r.phaseToken = Symbol(); // A resume can supersede an in-flight upload.
     for (const [slot, id] of slotsOf(lobby, ball)) {
         if (ball[slot] === null && isAuto(findPlayer(lobby, id))) ball[slot] = autoPick(lobby, ball, slot);
     }
@@ -296,7 +298,9 @@ async function openPhase(lobby, ball, { fresh, delay }) {
         ball.locked = true;
         ball.resolveAt = Date.now() + delay;
         store.save(lobby);
-        if (!(await showCard(lobby, { fresh }))) return cardFailed(lobby, ball);
+        const visible = await showCard(lobby, { fresh });
+        if (r.phaseToken !== token) return;
+        if (!visible) return cardFailed(lobby, ball);
         r.failures = 0;
         if (live(lobby) && lobby.match.ball === ball) after(lobby, delay, () => resolve(lobby, ball));
         return;
@@ -306,7 +310,7 @@ async function openPhase(lobby, ball, { fresh, delay }) {
     const phase = ball.phase;
     store.save(lobby);
     const visible = await showCard(lobby, { fresh });
-    if (!live(lobby) || lobby.match.ball !== ball || ball.phase !== phase || ball.locked) return;
+    if (r.phaseToken !== token || !live(lobby) || lobby.match.ball !== ball || ball.phase !== phase || ball.locked) return;
     if (!visible) return cardFailed(lobby, ball);
     // The clock starts once the buttons are up, so a slow card never eats into anyone's turn.
     const remaining = config.PICK_TIMEOUT_MS;
@@ -475,6 +479,7 @@ async function finishBall(lobby, ball, catchResult) {
     if (event.newBowler && !event.named.bowler) wanted.push({ kind: "bowler" });
 
     const posts = [];
+    if(event.chance && !event.wicket)posts.push(views.dropCard(lobby,inn,event.chance));
     if (event.wicket) posts.push(views.wicketCard(lobby, inn, event.wicket, wicketAvatar(lobby,event.wicket.batterId),discord.canAttach(lobby)));
     for (const m of event.milestones) posts.push(views.milestoneCard(lobby, inn, m));
     if (event.overEnd) posts.push(views.overCard(lobby, event.overEnd, pair, event.inningsEnd,discord.canAttach(lobby)));
@@ -552,7 +557,8 @@ async function timeUp(lobby, ball) {
             return openPhase(lobby,ball,{fresh:true,delay:config.CATCH_DELAY_MS});
         }
         if(ball.cField===null)(engine.cur(match).fieldAway??={})[ball.fielderId]=true;
-        return finishBall(lobby, ball, { fielderId: ball.fielderId, caught: ball.cBat === null });
+        return finishBall(lobby, ball, { fielderId: ball.fielderId, caught: ball.cBat === null,
+            miss:ball.cBat===null?(ball.cField===null?"both":"batter"):"fielder" });
     }
     match.ball = null;
     const missed = slotsOf(lobby, ball).filter(([slot]) => ball[slot] === null).map(([role, id]) => ({ id, role }));
@@ -793,6 +799,10 @@ async function startMatch(lobby) {
     lobby.match = setup.match;
     lobby.match.pending = openingChoices;
     lobby.started = true;
+    return launchMatch(lobby);
+}
+
+async function launchMatch(lobby) {
     try { store.save(lobby); }
     catch (error) {
         console.error("Cannot save match",error.message);
@@ -817,10 +827,7 @@ async function startSuperOver(lobby) {
     lobby.cardId = null;
     store.lobbies.set(lobby.channelId, lobby);
     store.finished.delete(lobby.channelId);
-    store.save(lobby);
-    await discord.post(lobby, views.startCard(lobby));
-    await guard(lobby, () => beginInnings(lobby));
-    return { ok: true };
+    return launchMatch(lobby);
 }
 
 /** Writes the result and each human's figures. Call it inside db.commitGame. */
@@ -916,7 +923,11 @@ async function closeMatch(lobby, { posts = [] } = {}) {
     store.release(lobby, true);
     store.remember(lobby);
 
-    const panel = match.innings[last].balls ? prepare(() => views.inningsPanel(lobby, last, "full", images)) : null;
+    const panel = match.innings[last].balls ? prepare(() => views.inningsPanel(lobby, last, "full", images))
+        .catch(error => {
+            console.error("Final innings card unavailable:", error.message);
+            return null; // The saved result and award still need to go out.
+        }) : null;
     const closing = prepare(async () => {
         const avatar = images ? avatarOf(participants(lobby).find(p => p.id === summary.potm?.id)) : null;
         return lobby.match === match ? views.resultCard(lobby, summary, { matchId, avatar, images, mainImage }) : null;
@@ -934,7 +945,8 @@ async function closeMatch(lobby, { posts = [] } = {}) {
     }
     if(!sent){
         if(over)await announce(lobby,over);
-        if(panel)await sendPanel(lobby,await panel,last);
+        const innings=await panel;
+        if(innings)await sendPanel(lobby,innings,last);
     }
     if(matchId && !summary.practice && match.incidents){
         const notices=Object.keys(match.incidents).map(id=>{

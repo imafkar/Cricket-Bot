@@ -92,6 +92,8 @@ If you tap something you can't use, the bot shows your legal range privately.`
 • Same number → caught
 • Different → dropped
 
+Drops and AFK misses stay in chat. **Score → Analysis → Fielding** shows each chance and runs from drops, including saved games via **-history**.
+
 The fielder can tap **History** to see the batter's last five catch picks this innings.
 
 **A drop** scores half the shot, rounded up: 1–2 gives one run, 3–4 gives two, 5–6 gives three. Odd runs change ends.
@@ -131,10 +133,10 @@ The fielder can tap **History** to see the batter's last five catch picks this i
     },
     captain: {
         label: "Toss and lineups", emoji: "🧢", hint: "Roles, batting order, bowling plans",
-        text: `**Toss** · Needs overs set and equal teams. A captain, host or admin can start it. Call **Heads** (MW logo) or **Tails** (T). The winner picks **Bat first** or **Bowl first**. Each choice has two minutes. Joining or filling seats keeps the choice open while the acting captain stays in place and both teams have captains. After the toss, **Start** replaces **Toss**. You can still join.
+        text: `**Jersey** · Save a primary and optional backup for this server. Use **-role alr bat**, **-role** to check, **-role any** for flexible or **-role reset**. Choose bat, wk, alr or bowl.\nClaims start on joining. Primary before backup, earliest first. A full role puts you on its waitlist. Switching teams or rejoining resets priority.\n**Cap → Roles → Locks** protects captain picks. **Fill remaining** previews unlocked assignments. Captain swaps lock both roles.\n\n**Toss** · Needs overs set and equal teams. A captain, host or admin can start it. Call **Heads** (MW logo) or **Tails** (T). The winner picks **Bat first** or **Bowl first**. Each choice has two minutes. Joining or filling seats keeps the choice open while the acting captain stays in place and both teams have captains. If saving fails, tap the same choice again when prompted. After a timeout, tap **Toss** to retry. After the toss, **Start** replaces **Toss**. You can still join.
 
 **Tap the cap** to manage your side. Player menus show BAT (bat), WK (gloves), ALR (bat and ball) and BOWL (ball).
-• **Roles** · choose each role group, then **Save roles**
+• **Roles** · choose each role group, then **Save**
 • **Batting** · pick a player and a position, then **Save order**. The first two open
 • **Bowling** · opening bowler plus Powerplay (first 30% of overs), Middle (next 45%) and Death (last 25%). Saves instantly
 • **Auto lineup** restores automatic roles and order. **Reset** also clears bowling plans. **Ready** is optional
@@ -151,7 +153,7 @@ Match overs · BAT / ALR / BOWL
 6–10 · 1 / 1 / 3
 11–15 · 1 / 2 / 3
 16–20 · 1 / 2 / 4
-The keeper never bowls. Nobody bowls two overs in a row in team games. Short squads get bigger limits if needed.`
+The keeper never bowls. Nobody bowls two overs in a row in team games. Short squads get bigger limits if needed. When possible, the bot keeps a legal bowling rotation available for the remaining overs.`
     },
     match: {
         label: "During a match", emoji: "🎯", hint: "Buttons, live card and captain calls",
@@ -338,13 +340,15 @@ See your own place with **-stats → Server rankings**.`
 **Stats** · \`-stats\` \`-scout\` \`-lb\` \`-season\` \`-h2h\` \`-records\` \`-history\`
 **Other** · \`-help\` \`-ping\` · \`-performance\` (bot owner)
 
-**Long forms** · \`-create\` \`-q\` \`-join\` \`-leave\` \`-lobby\` \`-overs\` \`-difficulty\` \`-role\` \`-captain\` \`-t\` \`-s\` \`-scoreboard\` \`-forfeit\` \`-profile\` \`-leaderboard\` \`-h\`
+**Long forms** · \`-create\` \`-q\` \`-join\` \`-leave\` \`-lobby\` \`-overs\` \`-difficulty\` \`-captain\` \`-t\` \`-s\` \`-scoreboard\` \`-forfeit\` \`-profile\` \`-leaderboard\` \`-h\`
 
 Type **-help** followed by a topic or command, for example \`-help cup\` or \`-help toss\`.`
     },
     trouble: {
         label: "Something not working?", emoji: "🔧", hint: "Stuck cards, permissions, expired buttons",
         text: `**Card buried or stuck** · \`-live\` reposts it, or resumes a paused match.
+
+**Cup cooldown** · Retry the same pairing with **-cup next** once the cooldown ends. For a storage pause, use **-live** after recovery.
 
 **"This control has expired"** · Use the newest card. \`-live\` for a match, \`-pl\` for a lobby.
 
@@ -375,8 +379,8 @@ const TOPICS = {
     protection: "spam antispam repeat repeats",
     shots: "zero defence defense hattrick hattricks limits",
     catches: "catch drop drops keeper fielding",
-    host: "lobby c create j join l leave switch so overs fill ab diff shuffle swap kick a role roles cc ch ctn abb dm pl hltma start yeet settings",
-    captain: "toss t order rotation lineup lineups quota quotas bowling captaincy",
+    host: "lobby c create j join l leave switch so overs fill ab diff shuffle swap kick a cc ch ctn abb dm pl hltma start yeet settings",
+    captain: "jersey role roles preferences toss t order rotation lineup lineups quota quotas bowling captaincy",
     scout: "scouting picks report opponent",
     match: "live sb scoreboard analysis raw auto next np pass ff forfeit",
     team: "sub subs vc acting break deputy",

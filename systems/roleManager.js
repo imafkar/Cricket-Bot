@@ -29,8 +29,8 @@ const ROLE_QUOTAS = {
 // AUTOMATIC ROLE ASSIGNMENT
 // ------------------------------------
 
-function autoAssignRoles(team) {
-    const quotas = ROLE_QUOTAS[team.length];
+function autoAssignRoles(team,size=team.length) {
+    const quotas = ROLE_QUOTAS[size];
     if (!quotas) return;
 
     const counts = {
@@ -61,9 +61,22 @@ function autoAssignRoles(team) {
         remaining[role] = quotas[role] - counts[role];
     }
 
-    // Assign remaining roles in order.
-    for (const player of team) {
-        if (player.manualRole) continue;
+    // Claims belong to this team and lobby. A saved profile has no seniority.
+    const free = new Set(team.filter(p=>!p.manualRole));
+    const humans = [...free].filter(p=>!p.isBot);
+    for(const key of ["first","second"]) {
+        humans.sort((a,b)=>a[key+"Claim"]-b[key+"Claim"]);
+        for(const p of humans){
+            const role=p.preference?.[key];
+            if(free.has(p) && remaining[role]>0){
+                p.role=role;
+                remaining[role]--;
+                free.delete(p);
+            }
+        }
+    }
+    const rest=[...free].sort((a,b)=>Number(a.isBot)-Number(b.isBot));
+    for (const player of rest) {
 
         player.role = null;
 
@@ -81,8 +94,8 @@ function autoAssignRoles(team) {
 // MANUAL ROLE ASSIGNMENT + EXCHANGE
 // ------------------------------------
 
-function assignRoles(team, targets, requestedRole) {
-    const quotas = ROLE_QUOTAS[team.length];
+function assignRoles(team, targets, requestedRole,size=team.length) {
+    const quotas = ROLE_QUOTAS[size];
 
     if (!quotas) {
         return {

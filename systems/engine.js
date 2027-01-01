@@ -68,7 +68,7 @@ function createInnings(lobby, number, batting, overs=lobby.overs) {
             previousBowler: null,
             batted: order.slice(0, 2),
             score: 0, wickets: 0, balls: 0,
-            dismissed: [], fow: [], worm: [],
+            dismissed: [], fow: [], worm: [], chances: [],
             over: { marks: [], runs: 0, bowlers: [] },
             partnership: { runs: 0, balls: 0 },
             nextBatter: null, nextBowler: null,
@@ -111,7 +111,7 @@ function availableBatters(inn) {
 /** Whether the captains had already named the next batter or bowler, so we needn't ask again. */
 const hasNominee = inn => ({
     batter: availableBatters(inn).includes(inn.nextBatter),
-    bowler: availableBowlers(inn).includes(inn.nextBowler)
+    bowler: !!inn.nextBowler && availableBowlers(inn).includes(inn.nextBowler)
 });
 
 /** Uses the captain's nomination if it is still valid, otherwise the next in the order. */
@@ -123,8 +123,32 @@ function takeNextBatter(inn) {
     return chosen;
 }
 
+// A bowler can fill at most every other remaining over. After picking
+// them now they must sit out the first of those overs. Preserve all
+// feasible rotations, without changing quotas or split-over AFK recovery.
+function finishable(inn,options,advance){
+    if(inn.solo || !inn.planOvers || !inn.caps || options.length<2 ||
+        inn.replacing || Object.keys(inn.unavailable||{}).length)return options;
+    const left=inn.planOvers-Math.floor(inn.balls/6)-advance-1;
+    if(left<=0)return options;
+    const quota=new Map();
+    let capacity=0;
+    const limit=Math.ceil(left/2);
+    for(const id of inn.bowlers){
+        const balls=rules.remaining(inn,id)-(advance && id===inn.bowler?6-inn.balls%6:0);
+        if(balls<0 || balls%6)return options;
+        quota.set(id,balls/6);
+        capacity+=Math.min(limit,balls/6);
+    }
+    const safe=options.filter(id=>{
+        const n=quota.get(id);
+        return capacity-Math.min(limit,n)+Math.min(Math.floor(left/2),n-1)>=left;
+    });
+    return safe.length?safe:options;
+}
+
 function availableBowlers(inn) {
-    return rules.eligible(inn,inn.solo?[]:[inn.bowler,...inn.over.bowlers]);
+    return finishable(inn,rules.eligible(inn,inn.solo?[]:[inn.bowler,...inn.over.bowlers]),1);
 }
 
 /** Picks who bowls next: nomination, then fixed rotation, then phase preference, then automatic. */
@@ -193,7 +217,7 @@ function chooseIncoming(inn, currentId, id) {
 
 /** Excludes everyone who bowled part of the previous over (nobody bowls back to back). */
 function bowlerOptions(inn){
-    return rules.eligible(inn,inn.solo?[]:inn.previousGroup||[inn.previousBowler]);
+    return finishable(inn,rules.eligible(inn,inn.solo?[]:inn.previousGroup||[inn.previousBowler]),0);
 }
 /** A bowler can only be changed between overs, or when replacing an AFK bowler. */
 function chooseBowler(inn, id) {
@@ -370,6 +394,15 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
         if (!inn.solo && runs % 2 === 1) [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
     }
 
+    if(catchResult && outcome==="CATCH"){
+        // Snapshot after scoring, before the over can roll over or a sub can enter.
+        event.chance={
+            ball:inn.balls,batterId,bowlerId,fielderId:catchResult.fielderId,
+            shot:bat,runs,caught:out,miss:catchResult.miss||null,
+            score:inn.score,wickets:inn.wickets,batterRuns:bs.runs,balls:bs.balls
+        };
+        (inn.chances??=[]).push(event.chance);
+    }
     // Keep only resolved deliveries in the live checkpoint, outside saved scorecards.
     const recent = match.scout ??= {};
     for (const [id, pick] of [[batterId, bat], [bowlerId, bowl]]) {

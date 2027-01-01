@@ -22,6 +22,37 @@ Use **-help protection**, **-help shots**, **-help catches**, **-help team** and
 
 Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favours low numbers. Normal considers the target, balls left, wickets and recent opponent picks. Hard relies more on those patterns. Expert also learns repeating sequences. Bowlers respect the striker's scoring limit. Expert bot captains consider specialist roles and bowling returns. Catch picks stay random. The bot decision function receives no hidden current pick.
 
+## Role preferences and the jersey
+
+Tap the jersey in the classic lobby. Choose a primary role, optionally choose a backup and tap **Save**. The panel is private. The captain can see preferences. **Reset** clears the saved choice. Typed commands and their replies are visible in the channel.
+
+| Command | Effect |
+|---|---|
+| `-role` | Show this server's preference and your assignment in the current open classic lobby |
+| `-role wk` | Prefer wicket-keeper with no backup |
+| `-role alr bat` | Prefer all-rounder and take batter as a backup |
+| `-role any` | Accept any position |
+| `-role reset` | Remove the saved preference |
+| `-a @player bowl` | Captain assignment for this game only |
+
+Choose from **bat**, **wk**, **alr** and **bowl**. Saving in a match applies to later teams. A substitute takes the outgoing slot. Duels keep their own rules. Use `-help role` in Discord.
+
+**How the queue works**
+
+1. Captain locks take precedence. Then humans get their primary choices in claim order, followed by backups in backup claim order. Flexible assignments fill gaps before bots.
+2. The bot claims your saved choice when you join. Earlier profile creation gives no advantage. Changing only your backup keeps your primary place. Leaving and rejoining or switching teams starts a fresh claim.
+3. If two players already hold the two ALR slots in an XI, the next ALR player waits at #1 and can play BAT in the meantime. A primary BAT claimant can displace that backup. When ALR opens, the first eligible waiting player moves up. The lobby updates and mentions promoted players.
+4. Fixed lobbies use the selected size's quotas immediately. Flexible teams use the current roster size, so a position can open as the squad grows. Availability shows priority claims, including captain locks. Temporary fillers do not reserve a role.
+5. **Cap → Roles** shows matches and requested roles. Select complete groups and **Save**. A swap locks changed assignments. **Locks** lets the captain toggle individual locks. **Fill remaining** previews assignments before applying. **Auto lineup** also clears manual roles. Rematches keep returning players' claim order for unchanged choices and clear captain locks.
+
+## Catch highlights and fielding
+
+The live catch prompt stays on the match card. A successful catch uses the existing wicket banner. A drop leaves a compact orange message with the ball, fielder, batter, original shot, awarded runs, team score and bowler. A diamond identifies a bot. An absent fielder or empty fielding pool is labelled separately.
+
+Open **Score → Analysis → Fielding**, `-analysis`, or a saved game via `-history` → **Fielding**. Choose an innings and page through five chances at a time. The total includes caught and missed opportunities. Catch rate is catches divided by opportunities. Runs from drops are the actual runs awarded. Direct wickets are excluded. Older games without event data cannot show a reconstructed timeline.
+
+The public timeline never includes secret catch guesses. The live **History** button remains specific to the chosen fielder.
+
 ## Classic setup
 
 | Command | Use |
@@ -41,18 +72,18 @@ Difficulty levels are **easy**, **normal**, **hard** and **expert**. Easy favour
 
 ### Mobile lobby
 
-- **Top row** — Green door to join, opposing arrows to switch sides, red door to leave. If icons are unavailable use **Join**, **Switch** and **Leave**. A diamond marks a bot. Humans can take a filler seat.
+- **Top row** — Green door to join, opposing arrows to switch sides, red door to leave and jersey for role preferences. If icons are unavailable use **Join**, **Switch** and **Leave**. A diamond marks a bot. Humans can take a filler seat.
 - **Bottom row** — Captain cap, Settings gear and **Toss**. After the innings choice, **Start** replaces **Toss** in the same position.
 - **Settings** opens a private host or admin panel for overs, team size and difficulty. Use **Teams** for names and abbreviations. Flexible size allows equal squads of 4–11. A fixed size limits new seats and requires that many players on each side. **Fill bots** fills to the selected size or balances flexible teams to at least four.
 - **Toss** works once overs are selected and both sides have the same nonzero player count. Either captain, the host or an admin can initiate it. A captain calls the coin and the winner chooses the innings. The call and the **Bat first** or **Bowl first** decision each have a two-minute window for humans. Joins and bot fills keep the pending choice open unless the acting captain changes or a team loses its captain. If the toss resets, use **-toss** again. A completed toss stays with the winning side through roster changes. Continue joining or preparing teams after the toss.
-- Tap the **MW cap** to manage your own squad. Player menus use a bat for BAT, gloves for WK, bat and ball for ALR and a ball for BOWL. **Roles** lets you select the full group for each role. The bot swaps players while keeping the required counts. Tap **Save roles**. In **Batting**, select a player and a position, repeat as needed, then **Save order**. The first two open. Remaining players keep their relative order when someone leaves. Newcomers join the end of a saved order.
+- Tap the **MW cap** to manage your own squad. Player menus use a bat for BAT, gloves for WK, bat and ball for ALR and a ball for BOWL. **Roles** lets you select the full group for each role. The bot swaps players while keeping the required counts. Tap **Save**. In **Batting**, select a player and a position, repeat as needed, then **Save order**. The first two open. Remaining players keep their relative order when someone leaves. Newcomers join the end of a saved order.
 - **Bowling** saves an opening bowler and preferences for the first 30%, middle 45% and final 25% of overs. In a T20 these are overs 1–6, 7–15 and 16–20. The opening choice takes priority on the first ball. Preferences replace a fixed rotation. Captains can override them live. If the preferred player is unavailable or out of quota the bot picks another eligible player.
 - **Auto lineup** restores automatic roles and batting order. **Reset** also clears bowling plans. **Ready** is an optional signal. A new captain inherits the side’s plans. Reopen private menus after squad changes.
 - **Start** opens a private review. The **-start** command posts a review in chat. Only the host can confirm or cancel. Teams, roles, overs, size and toss are checked again. Changing the roster invalidates the review. Duels use one player per side. Quick games still start automatically.
 
 ### Mobile match controls
 
-The gold toss coin shows **MW** for Heads and **T** for Tails. A bat with a red ball marks batting. The white seamed ball marks bowling. During play the MW cap opens captain controls and the stumps open **Score**. The numbered balls use cyan for **4** and gold for **6**. Plain digits work exactly the same when custom emojis are unavailable.
+The gold toss coin shows **MW** for Heads and **T** for Tails. A bat marks batting. The white seamed ball marks bowling. During play the MW cap opens captain controls and the stumps open **Score**. The numbered balls use cyan for **4** and gold for **6**. Plain digits work exactly the same when custom emojis are unavailable.
 
 The first row holds **0** (defence), the **cap**, **Score** and **Scout**. The next two rows hold **1–3** and **4–6**. The **cap** opens private nominations, substitution invites and a 60-second reconnect break. A star marks the default bowler. **Score** opens a private scorecard. Completed overs and wickets remain in chat. The end-of-innings message shows the batting and bowling cards together. **Analysis** switches a standalone panel to the run chart, and **Scorecard** switches back. When the panel shares a message with the last over or result, **Analysis** opens privately so it cannot replace the highlights. The full scorecard groups batting and bowling by team, with Team A first, Team B second and analysis, player stats and any Super Over last. Use **-history** for older scorecards.
 
@@ -165,3 +196,10 @@ This game has no run-outs, stumpings or adjudicated team fair-play award. Dot ba
 ## When all grounds are full
 
 Use **-help capacity**. The default limit is 200 slots per bot process. Quick tosses and 60-second reconnect breaks reserve their places. An ordinary pause frees the place. If the limit has been reached, **Resume** and **-live** leave the current turn paused. Retry when a game finishes, within the existing pause timeout. Overflow from a restart retries automatically. **-performance** shows occupied slots, including reservations. Its **Details** page reports message queue depth and wait times.
+
+## Match recovery
+
+- If a quick toss times out, use **Toss** or `-toss` again. If the bot reports a failed toss save, tap your choice again on the current card.
+- A cooldown can close a cup lobby before play begins. Once eligible, use `-cup next` to retry the pairing.
+- If a match or Super Over pauses because saving failed, restore storage and use `-live`.
+- The bowler menu and `-next` check whether a legal rotation can cover the remaining overs. See [RULES.md](RULES.md).

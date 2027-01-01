@@ -13,8 +13,24 @@ const expiry = new WeakMap(), tossTimers = new WeakMap(), queues = new WeakMap()
 // ------------------------------------
 
 /** repost = move the card to the bottom of the chat. */
-function refresh(lobby, { repost = false } = {}) {
+const shownRoles=new WeakMap();
+function roleUpdates(lobby,silent){
+    if(lobby.started || lobby.quick || lobby.mode==="duel")return;
+    const updates=[],users=[];
+    for(const p of [...lobby.teamA,...lobby.teamB]){
+        if(p.isBot)continue;
+        const last=shownRoles.get(p);
+        shownRoles.set(p,{role:p.role,claim:p.firstClaim});
+        if(silent || !last || last.role===p.role || last.claim!==p.firstClaim)continue;
+        if(!p.manualRole && p.role!==p.preference?.first)continue;
+        users.push(p.id);
+        updates.push("<@"+p.id+"> · "+last.role.toUpperCase()+" → **"+p.role.toUpperCase()+"**");
+    }
+    if(users.length)void discord.post(lobby,{content:updates.join("\n"),allowedMentions:{parse:[],users}});
+}
+function refresh(lobby, { repost = false, silentRoles=false } = {}) {
     store.save(lobby);
+    if(store.isCurrent(lobby))roleUpdates(lobby,silentRoles);
     const next = (queues.get(lobby) || Promise.resolve()).then(async () => {
         if (!store.isCurrent(lobby)) return;
         const payload = await views.lobbyCard(lobby,discord.canAttach(lobby));
@@ -43,7 +59,9 @@ async function close(lobby) {
     clearTimeout(expiry.get(lobby));
     clearTimeout(tossTimers.get(lobby));
     const id = lobby.messageId;
+    const pending=lobby.toss && !lobby.toss.decision && lobby.toss.messageId;
     await flow.cancel(lobby);
+    if(pending)await discord.remove(lobby,pending);
     await discord.remove(lobby, id);
 }
 
@@ -86,16 +104,36 @@ function awaitCaptain(lobby, toss, side, answer) {
 }
 
 async function startToss(lobby) {
+    if(!store.isCurrent(lobby) || lobby.started || lobby.toss)return;
     const toss = lobby.toss = { uid: require("node:crypto").randomBytes(4).toString("hex"), stage: "CALL", callerTeam: flip("A", "B"), call: null, result: null, winner: null, decision: null, messageId: null };
     toss.actingCaptain = captainOf(lobby,toss.callerTeam);
-    refresh(lobby);
+    try { refresh(lobby); }
+    catch(error){ lobby.toss=null; throw error; }
     const card = views.tossCard(lobby, discord.canAttach(lobby));
     let sent = await discord.post(lobby, card);
-    if (!sent && card.files?.length) sent = await discord.post(lobby, views.tossCard(lobby,false));
+    if (activeToss(lobby,toss) && !sent && card.files?.length) sent = await discord.post(lobby, views.tossCard(lobby,false));
+    if (!activeToss(lobby,toss)) return discord.remove(lobby,sent?.id);
     if (!sent) { if (lobby.toss === toss) lobby.toss = null; return refresh(lobby); }
-    toss.messageId = sent.id;
-    store.save(lobby);
+    rememberTossCard(lobby,toss,sent);
     if (activeToss(lobby, toss) && toss.stage === "CALL") awaitCaptain(lobby, toss, toss.callerTeam, () => callToss(lobby, flip("HEADS", "TAILS")));
+}
+
+// Keep the displayed buttons and the durable stage in sync on a failed save.
+function saveChoice(lobby,toss,changes,retry){
+    const before={...toss};
+    Object.assign(toss,changes);
+    try { store.save(lobby); return true; }
+    catch(error){
+        Object.assign(toss,before);
+        console.error("Toss checkpoint failed",error.message);
+        const bot=findPlayer(lobby,toss.actingCaptain)?.isBot;
+        if(bot) tossClock(lobby,toss,config.RETRY_MS,()=>activeToss(lobby,toss) && retry());
+        else {
+            awaitCaptain(lobby,toss,toss.winner||toss.callerTeam,retry);
+            void discord.post(lobby,{content:"Couldn't save the toss. Please tap your choice again."});
+        }
+        return false;
+    }
 }
 
 async function callToss(lobby, call) {
@@ -103,12 +141,10 @@ async function callToss(lobby, call) {
     if (!toss || toss.stage !== "CALL" || !store.isCurrent(lobby)) return;
     // Stop the call deadline before the GIF upload. The winner gets a fresh clock.
     clearTimeout(tossTimers.get(lobby));
-    toss.stage = "DECIDE";
-    toss.call = call;
-    toss.result = flip("HEADS", "TAILS");
-    toss.winner = call === toss.result ? toss.callerTeam : other(toss.callerTeam);
-    toss.actingCaptain = captainOf(lobby,toss.winner);
-    store.save(lobby);
+    const result=flip("HEADS","TAILS");
+    const winner=call===result?toss.callerTeam:other(toss.callerTeam);
+    if(!saveChoice(lobby,toss,{stage:"DECIDE",call,result,winner,actingCaptain:captainOf(lobby,winner)},
+        ()=>callToss(lobby,call)))return;
     await updateToss(lobby, toss);
     if (activeToss(lobby, toss)) awaitCaptain(lobby, toss, toss.winner, () => decideToss(lobby, flip("BAT", "BOWL")));
 }
@@ -117,22 +153,38 @@ async function decideToss(lobby, decision) {
     const toss = lobby.toss;
     if (!toss || toss.stage !== "DECIDE" || !store.isCurrent(lobby)) return;
     clearTimeout(tossTimers.get(lobby));
-    toss.stage = "DONE";
-    toss.decision = decision;
-    store.save(lobby);
+    if(!saveChoice(lobby,toss,{stage:"DONE",decision},()=>decideToss(lobby,decision)))return;
     await updateToss(lobby, toss);
-    if (lobby.quick && (await begin(lobby)).ok) return;
+    if (lobby.quick) return beginQuick(lobby);
     await refresh(lobby);
+}
+
+async function beginQuick(lobby){
+    const result=await begin(lobby);
+    if(result.error && !lobby.started && store.isCurrent(lobby)){
+        await close(lobby);
+        await discord.post(lobby,{content:result.error+(lobby.cupId?" Retry this pairing with `-cup next` when eligible.":" Please start a new game.")});
+    }
+    return result;
 }
 
 async function updateToss(lobby, toss) {
     const card = views.tossCard(lobby);
     if (await discord.edit(lobby, toss.messageId, card)) return;
+    if(!store.isCurrent(lobby)||lobby.toss!==toss)return;
     delete card.files;
     card.embeds[0].setImage(null);
     if (await discord.edit(lobby, toss.messageId, card)) return;
+    if(!store.isCurrent(lobby)||lobby.toss!==toss)return;
     const sent = await discord.post(lobby, card);
-    if (sent) { toss.messageId = sent.id; store.save(lobby); }
+    if(!store.isCurrent(lobby)||lobby.toss!==toss)return discord.remove(lobby,sent?.id);
+    if (sent) rememberTossCard(lobby,toss,sent);
+}
+
+function rememberTossCard(lobby,toss,sent){
+    toss.messageId = sent.id;
+    try { store.save(lobby); }
+    catch(error){ console.error("Toss message checkpoint failed",error.message); }
 }
 
 /** Restore the original call, result and choice with a fresh deadline. */
@@ -152,6 +204,7 @@ async function restore(lobby) {
         if (store.isCurrent(lobby) && lobby.messageId) await refresh(lobby);
         return restored;
     }
+    if(!lobby.quick && lobby.mode!=="duel" && [...lobby.teamA,...lobby.teamB].some(p=>!p.isBot&&!p.claimSide))store.settle(lobby);
     const toss = lobby.toss;
     if (toss && !toss.decision) {
         // Preserve the same pending choice on restart, including already-visible buttons.
@@ -165,7 +218,7 @@ async function restore(lobby) {
         }
     }
     if (lobby.quick && !toss && lobby.mode === "chase") lobby.toss = {winner:"A",decision:"BAT",stage:"DONE"};
-    if (lobby.quick && lobby.toss?.decision) return begin(lobby);
+    if (lobby.quick && lobby.toss?.decision) return beginQuick(lobby);
     lobby.expiresAt = Math.max(lobby.expiresAt, Date.now() + 2 * 60 * 1000);
     armExpiry(lobby);
     await refresh(lobby);

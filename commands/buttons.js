@@ -52,13 +52,21 @@ async function slowly(i, work) {
 }
 
 const groups = {
+    pref: (i,args,ctx)=>require("./preferences").handle(i,args,ctx),
     prep: (i,args,ctx)=>require("./preparation").handle(i,args,ctx),
     sub: (i,args,ctx)=>require("./team").respond(i,args,ctx),
     async lb(i, [action], { lobby, user }) {
         if (!lobby) return whisper(i, NO_GAME);
         if (lobby.mode === "duel" && !["join","leave","overs","toss","start"].includes(action)) return whisper(i,"Duels use one player per side.");
         switch (action) {
-            case "join": return answer(i, actions.join(lobby, user));
+            case "jersey": return groups.pref(i,[],{lobby,user});
+            case "join": {
+                const result=actions.join(lobby,user);
+                const p=result.player;
+                if(p?.preference?.first && p.preference.first!=="any" && p.preference.first!==p.role)
+                    return whisper(i,require("./preferences").status(lobby,p));
+                return answer(i,result);
+            }
             case "leave": return slowly(i, () => actions.leave(lobby, user));
             case "switch": return answer(i, actions.switchSide(lobby, user));
             case "fill": return answer(i, actions.fill(lobby, user));
@@ -220,11 +228,11 @@ async function handleInteraction(i) {
     const [group, ...rest] = raw.split(":");
     if (!Object.hasOwn(groups, group)) return;
     try {
-        if (["prep","lb","ts","pk","ch","mt","np","rm","so","sub"].includes(group)) {
+        if (["pref","prep","lb","ts","pk","ch","mt","np","rm","so","sub"].includes(group)) {
             const l = (["rm","so"].includes(group) ? store.finished : store.lobbies).get(i.channelId);
             const suffix = group === "ts" ? "-" + l?.toss?.uid : group === "np" && l?.match ? "-" + engine.cur(l.match).number : "";
             if (!l || scope !== l.id + suffix || l.guildId !== i.guildId) return whisper(i, "This control has expired. Use the latest card.");
-            if (group === "lb" && l.quick && !l.started) return whisper(i, "Quick games use a fixed roster.");
+            if (group === "lb" && l.quick && !l.started && rest[0] !== "toss") return whisper(i, "Quick games use a fixed roster.");
         }
         await groups[group](i, rest, { lobby: store.lobbies.get(i.channelId) || null, user: userFrom(i) });
     } catch (error) {

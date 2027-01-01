@@ -5,11 +5,12 @@ const signature=require("../utils/signature");
 const {safe,plural}=require("../utils/format");
 const {allPlayers,canManage,teamOf,captainOf,teamName,sideOf}=require("../systems/players");
 const {ROLE_ORDER,ROLE_INFO,assignRoles,autoAssignRoles}=require("../systems/roleManager");
-const {validTeam,phases,version,ready,battingOrder,reconcile}=require("../systems/preparation");
+const {phases,version,ready,battingOrder,reconcile}=require("../systems/preparation");
 const {ranked}=require("../systems/substitutions");
 const setup=require("../systems/setup");
 const actions=require("../systems/actions");
 const config=require("../config");
+const store=require("../systems/lobbies");
 const green=ButtonStyle.Success,blue=ButtonStyle.Primary;
 const privateReply=(i,p)=>i.reply({...(typeof p==="string"?{content:p}:p),flags:MessageFlags.Ephemeral});
 const card=(title,body,...components)=>({embeds:[embed(title,body)],components});
@@ -61,12 +62,35 @@ function captain(l,s,page="home",draft="",moving=""){
     const id=a=>code(l,s,a),team=teamOf(l,s),plan=l.plans?.[s]||{};
     const back=button(id("home"),"Back");
     const title=safe(teamName(l,s),30)+" · "+team.length+" players";
-    const pick=(p,selected=false)=>({...opt(p.id,(p.isBot?"◆ ":"")+p.name,selected),...signature.role(p.role),description:ROLE_INFO[p.role].name});
+    const pick=(p,selected=false)=>({...opt(p.id,(p.isBot?"◆ ":"")+p.name,selected),...signature.role(p.role),description:ROLE_INFO[p.role].name+(p.preference?.first?" · Wants "+p.preference.first.toUpperCase():"")+(p.manualRole?" · Locked":"")});
     const order=battingOrder(team,plan).map(uid=>team.findIndex(p=>p.id===uid).toString(16)).join("");
     const list=(seq,roles)=>[...seq].map((n,i)=>{
         const j=parseInt(n,16),p=team[j];
         return "**"+(i+1)+"**  "+(p.isBot?"◆ ":"")+safe(p.name,25)+" · "+ROLE_INFO[roles?ROLE_ORDER[roles[j]]:p.role].name;
     }).join("\n");
+    const size=l.teamSize||team.length;
+    const roleList=players=>{
+        const requests=players.filter(p=>p.preference?.first && p.preference.first!=="any");
+        const count=requests.filter(p=>p.preference.first===p.role).length;
+        const lines=players.map(p=>{
+        const role=signature.icon(({bat:"willow",wk:"gloves",alr:"alr",bowl:"bowl"})[p.role]);
+        const first=p.preference?.first;
+        const wanted=first&&first!=="any"?(first===p.role?" ✓":" → "+first.toUpperCase()+(p.preference.second?" / "+p.preference.second.toUpperCase():"")):"";
+        return (role?"<:"+role.name+":"+role.id+"> ":p.role.toUpperCase()+" ")+(p.isBot?"◆ ":"")+safe(p.name,18)+wanted+(p.manualRole?" 🔒":"");
+        });
+        if(requests.length)lines.unshift("**"+count+"/"+requests.length+" primary choices matched**");
+        return lines.join("\n");
+    };
+    if(page==="fillRoles"){
+        const preview=team.map(p=>({...p}));
+        autoAssignRoles(preview,size);
+        return card("Fill remaining · Preview",roleList(preview)+"\nLocked roles stay assigned.",
+            row(button(id("applyFill"),"Apply roles",green),back));
+    }
+    if(page==="locks"){
+        return card("Captain locks","Select a player to lock or unlock their current assignment. Unlocking reapplies preferences.\n"+roleList(team),
+            menu(id("toggle"),"Choose a player",team.map(p=>pick(p))),row(back));
+    }
     if(page==="roles"){
         draft=draft||team.map(p=>ROLE_ORDER.indexOf(p.role)).join("");
         const players=team.map((p,j)=>({...p,role:ROLE_ORDER[draft[j]]}));
@@ -75,8 +99,8 @@ function captain(l,s,page="home",draft="",moving=""){
             if(!count)return [];
             return [menu(id("role:"+draft+":"+r),roleNames[r],players.map(p=>({...pick(p,p.role===r),label:roleNames[r]+" · "+(p.isBot?"◆ ":"")+p.name})),count)];
         });
-        return card("Assign roles","Select a complete group to swap roles. Save when done.\n"+list(order,draft),
-            ...menus,row(button(id("saveRoles:"+draft),"Save roles",green),back));
+        return card("Assign roles","✓ Matched · → Preferred · 🔒 Locked\n"+roleList(players),
+            ...menus,row(button(id("saveRoles:"+draft),"Save",green),button(id("locks"),"Locks"),back));
     }
     if(page==="order"){
         draft=draft||order;
@@ -100,7 +124,7 @@ function captain(l,s,page="home",draft="",moving=""){
     return card("Captain · "+title,counts+"\n"+list(order)+"\n-# ◆ Bot · Ready is optional",
         row(button(id("roles"),"Roles",blue),button(id("order"),"Batting",ButtonStyle.Secondary,{icon:"willow"}),button(id("bowling"),"Bowling",ButtonStyle.Secondary,{icon:"bowl"})),
         row(button(id("ready"),ready(l,s)?"Unready":"Ready",green),button(id("auto"),"Auto lineup"),button(id("reset"),"Reset")),
-        row(button(id("close"),"Close")));
+        row(button(id("fillRoles"),"Fill remaining"),button(id("close"),"Close")));
 }
 function open(i,l,user,action){
     if(l.started||l.quick)return privateReply(i,"Setup is closed.");
@@ -157,6 +181,7 @@ async function handle(i,[s,stamp,a,x,y],{lobby:l,user}){
             const n=Number(v);
             if(!Number.isInteger(n)||n!==0&&(n<Math.max(config.MIN_TEAM,l.teamA.length,l.teamB.length)||n>config.MAX_TEAM))return fail("Choose a valid team size.");
             l.teamSize=n||null;
+            store.settle(l);
         }else if(a==="level"||a==="overs"){
             const result=a==="level"?actions.setDifficulty(l,user,v):actions.setOvers(l,user,Number(v));
             if(result.error)return fail(result.error);
@@ -167,18 +192,27 @@ async function handle(i,[s,stamp,a,x,y],{lobby:l,user}){
     }
     const team=teamOf(l,s),own=()=>((l.plans??={})[s]??={});
     const show=(...args)=>i.update(captain(l,s,...args));
-    if(["home","roles","order","bowling"].includes(a))return show(a);
+    if(["home","roles","order","bowling","fillRoles","locks"].includes(a))return show(a);
     if(a==="role"||a==="saveRoles"){
         const players=team.map((p,j)=>({...p,role:ROLE_ORDER[x[j]]}));
         if(a==="role"){
             const selected=players.filter(p=>i.values.includes(p.id));
             if(!selected.length||selected.length!==players.filter(p=>p.role===y).length)return fail("Select the full role group.");
-            const result=assignRoles(players,selected,y);
+            const result=assignRoles(players,selected,y,l.teamSize||team.length);
             if(!result.success)return fail(result.error);
             return show("roles",players.map(p=>ROLE_ORDER.indexOf(p.role)).join(""));
         }
-        if(!validTeam(players))return fail("Invalid role mix.");
-        team.forEach((p,j)=>Object.assign(p,{role:players[j].role,manualRole:true}));
+        if(players.some(p=>!p.role)||players.map(p=>p.role).sort().join()!==team.map(p=>p.role).sort().join())return fail("Invalid role mix.");
+        team.forEach((p,j)=>{
+            if(p.role!==players[j].role)Object.assign(p,{role:players[j].role,manualRole:true});
+        });
+    }else if(a==="toggle"||a==="applyFill"){
+        if(a==="toggle"){
+            const p=team.find(p=>p.id===v);
+            if(!p)return fail("Select a teammate.");
+            p.manualRole=!p.manualRole;
+        }
+        autoAssignRoles(team,l.teamSize||team.length);
     }else if(["move","position","saveOrder"].includes(a)){
         const seq=[...x].map(n=>team[parseInt(n,16)]?.id);
         if(seq.length!==team.length||seq.includes(undefined)||new Set(seq).size!==team.length)return fail("Reopen the batting order.");
@@ -203,7 +237,7 @@ async function handle(i,[s,stamp,a,x,y],{lobby:l,user}){
         (l.readySides??={})[s]=mark;
     }else if(a==="auto"||a==="reset"){
         for(const p of team)p.manualRole=false;
-        autoAssignRoles(team);
+        autoAssignRoles(team,l.teamSize||team.length);
         if(a==="reset")delete l.plans?.[s];else delete own().order;
     }else return fail("Unknown action.");
     reconcile(l,s);

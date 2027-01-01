@@ -194,6 +194,10 @@ test("bug 4: simultaneous matching numbers start one catch", async () => {
         assert.notEqual(theirs, null);
         await w.pick("100", theirs % 3 + 1); // dodge the catch
         await until(() => engine.cur(l.match).balls === before + 1);
+        // Let the permanent drop alert and over recap finish before face()
+        // replaces the next turn with a synthetic striker/bowler pair.
+        await until(()=>l.match.ball || l.match.choice);
+        assert.equal(engine.cur(l.match).chances.length,n+1);
         if (engine.cur(l.match).balls >= 11) break;
     }
     assert.equal(engine.cur(l.match).wickets, 0);
@@ -484,7 +488,9 @@ test("the live card stays quiet", async () => {
     const overs = l.match.innings.reduce((s, i) => s + Math.floor(i.balls/6), 0);
     assert.equal(left.filter(m=>m.files?.[0]?.name==="over.webp").length,overs);
     assert.equal(left.filter(m=>m.files?.[0]?.name==="wicket.webp").length,wickets);
-    assert(left.length <= wickets + overs + 14);
+    const drops=l.match.innings.flatMap(i=>i.chances).filter(c=>!c.caught).length;
+    assert.equal(left.filter(m=>/^(DROPPED|MISSED CHANCE|NO FIELDER)/.test(m.embeds?.[0]?.title)).length,drops);
+    assert(left.length <= wickets + overs + drops + 14);
 });
 
 test("captains choose who's next, forfeits need the captain", async () => {

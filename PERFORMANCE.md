@@ -1,6 +1,34 @@
 # Performance
 
-## Latest 200-match comparison
+## Role preferences and catch highlights across 200 matches
+
+These short runs used simulated Discord channels and real card rendering. Times are local measurements. No live Discord service or mobile client was involved.
+
+| Scenario | Outcome |
+| --- | --- |
+| Standard, 25 seconds | 682 balls, 26.1 balls/s, 800/800 closing images. Median result 6.85 s, last result 8.97 s. |
+| Heavy mixed burst, rate limited, run alone | 200 results and 200 awards, plus 200 browsing requests in the result phase. Median result 11.44 s, p95 14.19 s, last result 14.94 s. All result-phase cards finished by 19.29 s. No fallback or reported issues. |
+| Heavy mixed burst alongside other work | Last result 23.02 s. Allow for CPU contention when estimating capacity. |
+| Simultaneous drops, rate limited | 200 alerts for 200 dropped sixes, each scored once for three runs. Last next-ball state at 21.53 s including countdown. After forced closure, 800/800 closing images, last result 9.15 s. |
+| Channel reuse, 100 seconds | 398 games including replacements, 2,452 balls. No missing or duplicate results or leftover live images. |
+
+A drop adds a message to the queue. The simultaneous drop test forces every match to drop a catch at once. Its elapsed time measures the whole batch including game timers. See [test instructions](TESTING.md) and [private server checks](DISCORD-CHECKLIST.md).
+
+## Reliability rerun with 200 simultaneous matches
+
+The transport simulates Discord. Timing varies with CPU contention and queue depth. The short standard run and ten-minute run overlapped other checks. The heavy burst used the 50 ordinary requests/s model and 200 extra browsing requests per phase.
+
+| Scenario | Median | Last | Check |
+|---|---:|---:|---|
+| Standard 25 s, then forfeits | 6.83 s | 8.97 s | 800/800 closing images |
+| Limited ten-minute play, then forfeits | 8.99 s | 11.30 s | 800/800 closing images |
+| Forced overlap at shutdown | 7.31 s | 9.61 s | 796/796 closing images, zero stale live strips |
+| Heavy innings break | 12.65 s | 17.85 s | p95 17.33 s |
+| Heavy final results | 11.52 s | 14.78 s | p95 14.23 s, 200 results and 200 awards |
+
+The mixed final phase including browsing and cleanup took 19.34 s. No text fallback occurred. The separate two-minute turnover run handled 400 games in 200 slots, including forced closes, with one result and award per game. See [AUDIT.md](AUDIT.md) for how the harness handles late sends and edits into permanent over cards.
+
+## Earlier 200-match comparison
 
 These short runs used the same two simulated Discord scenarios and request budgets as the previous verification. The standard test used 25 seconds of varied play followed by simultaneous forfeits. The heavy test synchronized the last ball of each innings and added 100 profiles and 100 leaderboards **per phase**, with a simulated ordinary request every 20 ms at most. No hour-long run was repeated.
 

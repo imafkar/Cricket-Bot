@@ -102,7 +102,7 @@ test("private role swaps, batting moves, readiness and bowling preferences persi
     assert.equal(new Set(l.plans.A.order).size,5);
     assert.equal(l.plans.A.opening,id);
     const rows=views.lobbyCard(l,false).components;
-    assert.deepEqual(rows.map(r=>r.components.length),[3,3]);
+    assert.deepEqual(rows.map(r=>r.components.length),[4,3]);
 });
 
 test("live keypad, private nominations, human invite and reconnect break",async t=>{

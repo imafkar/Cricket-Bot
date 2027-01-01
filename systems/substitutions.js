@@ -57,6 +57,9 @@ function replace(l,s,from,to){
         if(i.preferences?.[phase]===from)i.preferences[phase]=to.id;
     }
     for(const k of ["order","rotation"])if(plan?.[k])plan[k]=swap(plan[k]);
+    for(const task of m.pending||[]){
+        if(task.replaces===from)task.replaces=id;
+    }
     for(const task of m.choice?.tasks||[]){
         task.options=swap(task.options);
         if(task.replaces===from)task.replaces=id;

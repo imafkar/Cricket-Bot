@@ -44,6 +44,8 @@ A direct wicket stays direct. Changing ends, completing an over or surviving a d
 
 ## Catch decisions
 
+Each resolved chance is recorded once. A dropped or missed chance leaves a permanent text highlight, including when bots field. A successful catch uses the existing wicket card. The Fielding timeline records the original shot and outcome without exposing private guesses.
+
 When available the keeper gets a 50% chance of selection. Otherwise the bot draws from the other available fielders, including the bowler. A lone available keeper takes every chance. Both players secretly choose 1-2 or 1-3. **History** shows the assigned fielder up to five earlier catch picks by this batter in this innings.
 
 Equal catch picks mean out. A keeper catch shows (wk). A bowler catching their own delivery gets a caught-and-bowled dismissal. A drop scores half the original shot rounded up, credited to the batter and charged to the bowler. A 1 or 2 gives 1, a 3 or 4 gives 2, a 5 or 6 gives 3.
@@ -51,6 +53,8 @@ Equal catch picks mean out. A keeper catch shows (wk). A bowler catching their o
 A missing batter loses the chance. A missing fielder drops it and leaves the catching pool until **-ready**. If both miss, they get one retry. If both miss again the batter is out. With no fielders available, a chance scores as a drop.
 
 ## Captaincy and bowling
+
+[Role preferences](COMMANDS.md#role-preferences-and-the-jersey) decide who fills existing slots before play. Captain locks override automatic claims. Preferences never grant extra slots or change a match in progress.
 
 Captains may rely on their main bowlers. The automatic rotation prefers them. No one who delivered a ball in the previous over can bowl the next over in team play. Limits count actual legal balls, including split overs. WK never bowls.
 
@@ -92,3 +96,11 @@ Duels have one wicket, direct dismissals on matches and no over-rest requirement
 Active match snapshots include private turn state, quotas, substitution offers and recovery deadlines. SQLite adds the afk_events table on startup. Back up the database before upgrading. Older saves receive bowling caps when restored. Picks and allowances missing from older snapshots cannot be reconstructed exactly. Finish existing games before upgrading where practical.
 
 See [commands](COMMANDS.md), [test instructions](TESTING.md) and the [historical simulation assumptions](tests/season-million.md). The simulation modeled instant approvals and compressed timeouts. Real matches wait for participants.
+
+## Keeping a legal bowling rotation
+
+When selecting a bowler now or in advance, the bot checks whether the remaining quotas can cover the scheduled overs without consecutive overs. If any choice allows a complete rotation, it omits only choices that would make that impossible. Automatic choices follow the same check.
+
+For example, with three overs left and only two eligible bowlers with two and one overs available respectively, the two-over bowler must go first, then rest, then bowl the last over. Starting with the other bowler would force consecutive overs.
+
+This adds no overs and changes no role limits. The check skips duels, unavailable bowlers, replacements and split quotas. If no complete rotation exists it leaves the existing eligibility and recovery rules in place.
