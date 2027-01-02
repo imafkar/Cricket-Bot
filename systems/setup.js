@@ -50,7 +50,7 @@ function armExpiry(lobby) {
     expiry.set(lobby, setTimeout(async () => {
         if (!store.isCurrent(lobby) || lobby.started) return;
         await close(lobby);
-        await discord.post(lobby, { embeds: [views.embed(null, "⏱️ This lobby took too long to start, so I closed it. Use `-c` to open a new one.")] });
+        await discord.post(lobby, { embeds: [views.embed(null, "⏱️ This lobby took too long to start, so I closed it. Use `"+require("../commands/prefix").current(lobby.guildId)+"c` to open a new one.")] });
     }, Math.max(1000, lobby.expiresAt - Date.now())));
 }
 
@@ -98,7 +98,7 @@ function awaitCaptain(lobby, toss, side, answer) {
     tossClock(lobby, toss, config.TOSS_TIMEOUT_MS, async () => {
         if (!activeToss(lobby, toss)) return;
         lobby.toss = null;
-        await discord.edit(lobby, toss.messageId, { content: "", components: [], attachments: [], embeds: [views.embed(null, "The toss timed out. Either captain or the host can use -toss to try again.")] });
+        await discord.edit(lobby, toss.messageId, { content: "", components: [], attachments: [], embeds: [views.embed(null, "The toss timed out. Either captain or the host can use "+require("../commands/prefix").current(lobby.guildId)+"toss to try again.")] });
         await refresh(lobby);
     });
 }
@@ -163,7 +163,7 @@ async function beginQuick(lobby){
     const result=await begin(lobby);
     if(result.error && !lobby.started && store.isCurrent(lobby)){
         await close(lobby);
-        await discord.post(lobby,{content:result.error+(lobby.cupId?" Retry this pairing with `-cup next` when eligible.":" Please start a new game.")});
+        await discord.post(lobby,{content:result.error+(lobby.cupId?" Retry this pairing with `"+require("../commands/prefix").current(lobby.guildId)+"cup next` when eligible.":" Please start a new game.")});
     }
     return result;
 }

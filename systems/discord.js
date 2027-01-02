@@ -13,7 +13,7 @@ const { PriorityQueue,LIVE,EVENT,FINISH,REQUEST,BROWSE } = require("../utils/pri
 const waiting = new PriorityQueue();
 const priorities = {live:LIVE,over:EVENT,wicket:EVENT,retired:EVENT,innings:FINISH,bowling:FINISH,
     result:FINISH,player:FINISH,profile:BROWSE,leaders:BROWSE};
-const priorityOf = payload => payload.files?.some(f=>f.name?.startsWith("result."))?FINISH:priorities[payload.files?.[0]?.name?.split(".")[0]] ?? REQUEST;
+const priorityOf = payload => payload.files?.[0]?.name?.startsWith("theme-")?BROWSE:payload.files?.some(f=>f.name?.startsWith("result."))?FINISH:priorities[payload.files?.[0]?.name?.split(".")[0]] ?? REQUEST;
 const status = () => ({active,waiting:waiting.length});
 let active = 0;
 async function upload(payload, send) {

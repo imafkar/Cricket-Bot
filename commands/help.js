@@ -3,6 +3,7 @@ const signature = require("../utils/signature");
 const views = require("../utils/views");
 const { send } = require("./reply");
 
+const prefix=require("./prefix");
 const PAGES = {
     start: {
         label: "Getting started", emoji: "🏏", hint: "How to play in one minute",
@@ -103,6 +104,12 @@ The fielder can tap **History** to see the batter's last five catch picks this i
 • Fielder misses → dropped, and they're skipped until they use \`-ready\`
 • Both miss → one retry. If both miss again, the batter is out. The bowler gets the wicket. No catch or drop is credited.
 • No fielder available → counts as a drop`
+    },
+    prefix: {
+        label:"Server prefix",emoji:"⚙️",hint:"Change how commands start",
+        text:`**Everyone** · Use \`-prefix\` to see this server’s prefix. If you forget it, mention the bot followed by **prefix** or **help**.
+
+**Server owner or administrator** · Use \`-prefix !\` to switch to !. Then use \`!help\` or \`!prefix reset\` to restore the default dash. Choose 1–5 punctuation marks. Other servers and DM picks stay unchanged.`
     },
     host: {
         label: "Lobby and hosting", emoji: "🔑", hint: "Set up a classic match",
@@ -337,7 +344,7 @@ See your own place with **-stats → Server rankings**.`
         text:`**01 Premier · 02 International · 03 Midnight Gold**
 **04 Elite · 05 MW Signature** (default)
 
-**Everyone** · \`-themes\` shows all five designs together. Use \`-theme preview 3\` for one sample or \`-theme preview\` for a private preview menu.
+**Everyone** · \`-themes\` opens eight cards for the current design. Use the dropdown to browse all five designs or \`-themes 3\` to jump to Midnight Gold. \`-theme preview\` opens a private preview menu. Browsing never changes a match.
 
 **Bot owners only**
 • \`-theme 2\`, \`-theme random\` or \`-theme reset\` changes an open lobby. Quick games and started matches are locked.
@@ -353,7 +360,7 @@ Graphics only. The choice never changes roles, scoring or rankings.`
 **Match** · \`-live\` \`-sb\` \`-analysis\` \`-raw\` \`-auto\` \`-ready\` \`-ff\`
 **Captain** · \`-order\` \`-rotation\` \`-next\` \`-pass\` \`-vc\` \`-acting\` \`-sub\` \`-break\`
 **Stats** · \`-stats\` \`-scout\` \`-lb\` \`-season\` \`-h2h\` \`-records\` \`-history\`
-**Other** · \`-help\` \`-ping\` · \`-performance\` (bot owner)
+**Other** · \`-prefix\` \`-help\` \`-ping\` · \`-performance\` (bot owner)
 
 **Long forms** · \`-create\` \`-q\` \`-join\` \`-leave\` \`-lobby\` \`-overs\` \`-difficulty\` \`-captain\` \`-t\` \`-s\` \`-scoreboard\` \`-forfeit\` \`-profile\` \`-leaderboard\` \`-h\`
 
@@ -411,21 +418,23 @@ const TOPICS = {
 };
 const ALIASES = new Map(Object.entries(TOPICS).flatMap(([page, words]) => words.split(" ").map(word => [word, page])));
 
-function helpCard(page = "start") {
-    const asked = String(page).toLowerCase().replace(/^-/, "");
+function helpCard(page = "start",guild) {
+    const mark=prefix.current(guild);
+    const input=String(page).toLowerCase();
+    const asked=input.startsWith(mark)?input.slice(mark.length):input.replace(/^-/,"");
     const keys = Object.keys(PAGES);
     const key = Object.hasOwn(PAGES, asked) ? asked : ALIASES.get(asked) || "start";
     const p = PAGES[key];
     return {
-        embeds: [views.embed(`${p.emoji} ${p.label}`, p.text).setAuthor({ name: "MID WICKET  •  HELP" })
-            .setFooter({ text: `Page ${keys.indexOf(key) + 1} of ${keys.length}  •  -help ${key}` })],
+        embeds: [views.embed(`${p.emoji} ${p.label}`, prefix.examples(p.text,guild)).setAuthor({ name: "MID WICKET  •  HELP" })
+            .setFooter({ text: `Page ${keys.indexOf(key) + 1} of ${keys.length}  •  ${mark}help ${key}` })],
         components: [views.row(new StringSelectMenuBuilder().setCustomId("hp").setPlaceholder("Choose a topic")
             .addOptions(Object.entries(PAGES).map(([value, x]) => ({ label: x.label, description: x.hint, ...signature.topic(value,x.emoji), value, default: value === key }))))]
     };
 }
 
 const handlers = {
-    help: async ({ message,args }) => send(message, helpCard(args?.[0])),
+    help: async ({ message,args }) => send(message, helpCard(args?.[0],message.guildId||message.guild?.id)),
     ping: async ({ message }) => send(message, `🏓 Pong! ${Math.max(0, Math.round(message.client.ws.ping))}ms`)
 };
 module.exports = { handlers, helpCard };

@@ -17,7 +17,7 @@ const send = (message, payload) => require("../systems/discord").sendCommand(mes
 
 /** A short notice that tidies itself away. */
 async function notice(message, text) {
-    const sent = await message.channel.send({ content: `⚠️ ${text}`, allowedMentions: { parse: [] } });
+    const sent = await message.channel.send({ content: `⚠️ ${require("./prefix").examples(text,message.guildId||message.guild?.id)}`, allowedMentions: { parse: [] } });
     setTimeout(() => sent.delete().catch(() => {}), config.NOTICE_MS).unref?.();
 }
 const done = message => message.react("✅").catch(() => {});

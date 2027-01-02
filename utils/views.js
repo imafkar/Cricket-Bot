@@ -782,7 +782,7 @@ async function statsCard(user,c,scope="all",images=true,page="overview") {
     if(!c) {
         e.setTitle(labels[scope]+" · No games yet");
         e.setDescription(scope==="ranked" ? "Finish a match with a human on both sides to earn ranked stats."
-            : "Play a match with `-quick` to start a practice record.");
+            : "Play a match with `"+(user.prefix||"-")+"quick` to start a practice record.");
         return payload;
     }
     components.push(row(new StringSelectMenuBuilder().setCustomId("profile:"+user.id+":"+scope)
@@ -857,8 +857,8 @@ function leaderboardCard(metric,results,images=true) {
 }
 
 /** The -history list with a menu to open each scorecard. */
-function historyCard(matches) {
-    if (!matches.length) return { embeds: [embed(null, "No finished matches here yet. Start one with `-c` or `-quick`.")] };
+function historyCard(matches,prefix="-") {
+    if (!matches.length) return { embeds: [embed(null, "No finished matches here yet. Start one with `"+prefix+"c` or `"+prefix+"quick`.")] };
     return {
         embeds: [embed("Recent matches", matches.map(m =>
             `${f.relative(m.playedAt)}  ·  **${f.safe(m.teamA, 20)}** v **${f.safe(m.teamB, 20)}**  ·  ${f.plural(m.overs, "over")}\n${f.safe(m.result, 120)}`).join("\n\n"))

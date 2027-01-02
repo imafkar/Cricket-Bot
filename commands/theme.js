@@ -10,38 +10,61 @@ const {send,notice}=require("./reply");
 const {draw}=require("../utils/graphics");
 const {fileName}=require("../utils/encode");
 
+// Frozen, synthetic match data. Never run a simulation or alter live lobbies to browse.
+const sample=require("../assets/theme-sample.json");
 const previews=new Map();
+const {BROWSE}=require("../utils/priority");
+const prefix=require("./prefix");
 async function preview(theme,images){
-    const e=embed(themes.title(theme));
-    const files=[];
+    const summary={...sample.summary,theme};
+    const jobs=[
+        ["Lobby","lobbyImage",{...sample.lobby,theme}],
+        ["Live score","liveImage",{...sample.board,theme}],
+        ["End of over","liveImage",{...sample.board,theme,completed:true,need:null}],
+        ["Wicket","wicketImage",{...sample.wicket,theme}],
+        ["Batting","inningsImage",summary,0],
+        ["Bowling","bowlingImage",summary,0],
+        ["Match summary","resultImage",summary],
+        ["Player of the match","potmImage",summary]
+    ];
+    const options=themes.options(theme);
+    const select=new StringSelectMenuBuilder().setCustomId("gallery").setPlaceholder("Browse all five designs")
+        .addOptions(options);
+    const page={content:"**"+themes.title(theme)+"** · Sample cards · "+theme+"/5",
+        components:[row(select)],attachments:[],files:[],embeds:[]};
     if(images){
-        if(!previews.has(theme)){
-            const b={theme,side:"B",code:"TB",opponentCode:"VSS",score:"49/2",overs:"3.0",of:5,rate:"16.33",
-                need:"NEED 86 FROM 12 BALLS",over:{marks:[..."611WW3"],total:"11 runs",title:"LAST OVER"},
-                rows:[{name:"Hamza Khan",on:true,big:"3",small:"off 1"},{name:"Oscar Bennett",big:"24",small:"off 8"},
-                    {name:"Nuwan Perera",big:"2-11",small:"1.0 ov"}]};
-            previews.set(theme,Promise.resolve(draw("liveImage",[b,{}],null,require("../utils/priority").BROWSE)));
-        }
-        const bytes=await previews.get(theme);
-        if(bytes){
-            const name=fileName(bytes,"theme-"+theme);
-            files.push(new AttachmentBuilder(bytes,{name}));
-            e.setImage("attachment://"+name);
-        }else previews.delete(theme);
+        const cards=await Promise.all(jobs.map(async ([label,method,...args],index)=>{
+            const key="theme-"+theme+"-"+index;
+            if(!previews.has(key)){
+                const job=Promise.resolve().then(()=>draw(method,args,null,BROWSE)).catch(()=>null);
+                previews.set(key,job);
+                job.then(bytes=>{if(!bytes)previews.delete(key);});
+            }
+            const bytes=await previews.get(key);
+            if(!bytes)return null;
+            const name=fileName(bytes,key);
+            return {file:new AttachmentBuilder(bytes,{name,description:themes.title(theme)+" · "+label}),
+                card:embed(label).setImage("attachment://"+name)};
+        }));
+        for(const item of cards)if(item){page.files.push(item.file);page.embeds.push(item.card);}
     }
-    if(!files.length)e.setFooter({text:"Image preview unavailable."});
-    return {embeds:[e],files};
+    if(!page.files.length)page.content+="\n"+options.map(o=>o.label).join("\n")+"\nImage previews unavailable.";
+    else if(page.files.length<jobs.length)page.content+="\nSome previews are unavailable. Try again shortly.";
+    return page;
 }
-async function gallery({message,lobby}){
-    const images=attachments(message);
-    const cards=await Promise.all(themes.names.map((_,i)=>preview(i+1,images)));
+async function postPage(message,id){
+    const page=await preview(id,attachments(message));
+    try{return await send(message,page);}
+    catch(err){
+        if(!page.files.length||(![50013,50035,40005].includes(err.code)&&err.status!==413))throw err;
+        return send(message,await preview(id,false));
+    }
+}
+async function gallery({message,lobby,args=[]}){
     const guild=message.guildId||message.guild.id;
-    const content=["**Mid Wicket · Graphics themes**",
-        "Server default · "+themes.title(db.displayTheme(guild)),
-        ...(lobby?["Match · "+themes.title(lobby.theme)]:[])].join("\n");
-    const files=cards.flatMap(c=>c.files);
-    if(!files.length)return send(message,{content:content+"\n\n"+themes.names.map((_,i)=>themes.title(i+1)).join("\n")+"\nImage previews unavailable."});
-    return send(message,{content,embeds:cards.flatMap(c=>c.embeds),files});
+    const id=args.length?themes.parse(args.join(" ")):themes.id(lobby?.theme||db.displayTheme(guild));
+    if(!id)return notice(message,"Choose a design from 1 to 5.");
+    return postPage(message,id);
 }
 function change(l,user,id){
     if(!themeOwners.has(user.id))return restricted;
@@ -71,13 +94,13 @@ async function command({message,args,lobby:l,user}){
             ...(l?["Match · "+themes.title(l.theme)]:[]),
             "Personal · "+(db.displayTheme(guild,user.id)?themes.title(db.displayTheme(guild,user.id)):"Inherit"),
             allowed?"`-themes` · `-theme me 2` · `-theme server 5`":"`-themes` shows all five. Only bot owners can change themes."].join("\n");
-        return send(message,{embeds:[embed("Graphics themes",body)],components:[row(menu)]});
+        return send(message,{embeds:[embed("Graphics themes",prefix.examples(body,guild))],components:[row(menu)]});
     }
     if(scope!=="preview"&&!allowed)return notice(message,restricted);
     const reset=raw==="reset";
     const id=reset?themes.id(db.displayTheme(guild)):raw==="random"?randomInt(1,6):themes.parse(raw);
     if(!id)return notice(message,"Choose 1–5, random or reset. See `-help theme`.");
-    if(scope==="preview")return send(message,await preview(id,attachments(message)));
+    if(scope==="preview")return postPage(message,id);
     if(scope==="match"){
         const error=change(l,user,id);
         if(error)return notice(message,error);
@@ -88,18 +111,17 @@ async function command({message,args,lobby:l,user}){
     const label=scope==="server"?"New matches":scope==="me"?"Personal cards":"This match";
     return send(message,{content:label+" · "+(reset&&scope==="me"?"Inherit":themes.title(reset&&scope==="server"?5:id))});
 }
-async function handle(i,[owner,scope],{user,lobby:l}){
-    const hint=content=>i.reply({content,flags:MessageFlags.Ephemeral});
+async function handle(i,[owner,scope],{user,lobby:l},updateGraphic){
+    const hint=content=>i.reply({content:prefix.examples(content,i.guildId),flags:MessageFlags.Ephemeral});
     if(owner!==user.id)return hint("Open your own menu with `-theme`.");
     const id=themes.parse(i.values?.[0]);
     if(!id)return hint("Invalid theme.");
     if(scope==="preview"){
-        await i.deferReply({flags:MessageFlags.Ephemeral});
-        return i.editReply(await preview(id,attachments(i)));
+        return updateGraphic(i,images=>preview(id,images),true);
     }
     if(!l||l.id!==scope||l.guildId!==i.guildId)return hint("That lobby has closed.");
     const error=change(l,user,id);
     if(error)return hint(error);
     return i.update({content:"Match theme · "+themes.title(id),embeds:[],components:[]});
 }
-module.exports={command,handle,gallery};
+module.exports={command,handle,gallery,preview};

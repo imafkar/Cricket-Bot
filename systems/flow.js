@@ -703,7 +703,7 @@ async function backup(lobby){
     }
     const rescue=!absent||inn.extended;
     state.until??=Date.now()+(rescue?config.RESCUE_MS:config.AVAILABILITY_MS);
-    inn.note=(rescue?"Final call before forfeit":"Bowler availability check "+state.misses+"/12")+" · use -ready or -sub before "+relative(state.until);
+    inn.note=(rescue?"Final call before forfeit":"Bowler availability check "+state.misses+"/12")+require("../commands/prefix").examples(" · use -ready or -sub before ",lobby.guildId)+relative(state.until);
     store.save(lobby);
     after(lobby,Math.max(1,state.until-Date.now()),async()=>{
         if(!live(lobby)||m.backup!==state)return;

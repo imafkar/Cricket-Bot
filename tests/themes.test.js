@@ -27,9 +27,18 @@ test("everyone can compare all five themes without a lobby or attachments",async
     const w=world();
     await w.say("2","-themes");
     const gallery=w.channel.last();
-    assert.equal(gallery.files.length,5);
-    assert.deepEqual(gallery.embeds.map(e=>e.title),[1,2,3,4,5].map(require("../utils/themes").title));
-    assert.equal(new Set(gallery.files.map(f=>f.name)).size,5);
+    assert.equal(gallery.components[0].components[0].options.length,5);
+    assert.match(gallery.content,/MW Signature/);
+    for(const theme of [1,2,3,4,5]){
+        const {updated}=await w.press("2","gallery",{values:[String(theme)]});
+        assert.equal(updated.files.length,8);
+        assert.deepEqual(updated.embeds.map(e=>e.title),["Lobby","Live score","End of over","Wicket","Batting","Bowling","Match summary","Player of the match"]);
+        assert.equal(new Set(updated.files.map(f=>f.name)).size,8);
+        assert.ok(updated.files.every(f=>f.name.startsWith("theme-"+theme+"-")));
+        assert.deepEqual(updated.attachments,[]);
+    }
+    await w.say("2","-themes 3");
+    assert.match(w.channel.last().content,/Midnight Gold/);
     assert.equal(w.lobby(),undefined);
     w.channel.guild={members:{me:{}}};
     w.channel.permissionsFor=()=>({has:flag=>flag!=="AttachFiles"});
@@ -62,7 +71,7 @@ test("theme changes are owner-only including old menus, with no settings selecto
     await w.say("1","-theme");
     assert.match(w.channel.last().components[0].components[0].custom_id,/:preview$/);
     await w.say("1","-theme preview 4");
-    assert.match(w.channel.last().embeds[0].title,/Elite/);
+    assert.match(w.channel.last().content,/Elite/);
     await w.say(first,"-theme server 2");
     assert.equal(l.theme,5);
     assert.equal(db.displayTheme("guild"),2);

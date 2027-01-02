@@ -110,15 +110,18 @@ function migrate() {
 function open(file = path.join(__dirname, "cricketbot.db")) {
     try {
         ratingCache.clear();
+        prefixes.clear();
         const Database = require("better-sqlite3");
         db = new Database(file);
         db.exec("PRAGMA journal_mode = WAL;");
         migrate();
-        db.exec(`CREATE TABLE IF NOT EXISTS display_themes (guild TEXT NOT NULL, owner TEXT NOT NULL, theme INTEGER NOT NULL CHECK(theme BETWEEN 1 AND 5), PRIMARY KEY(guild,owner));
+        db.exec(`CREATE TABLE IF NOT EXISTS server_prefixes (guild TEXT PRIMARY KEY, prefix TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS display_themes (guild TEXT NOT NULL, owner TEXT NOT NULL, theme INTEGER NOT NULL CHECK(theme BETWEEN 1 AND 5), PRIMARY KEY(guild,owner));
         CREATE TABLE IF NOT EXISTS role_preferences (guild TEXT, player TEXT, first TEXT NOT NULL, second TEXT, PRIMARY KEY(guild,player));
         CREATE TABLE IF NOT EXISTS afk_events (
           guild TEXT, player TEXT, game TEXT, at INTEGER,
           PRIMARY KEY(guild,player,game))`);
+        for(const row of db.prepare("SELECT guild,prefix FROM server_prefixes").all())prefixes.set(row.guild,row.prefix);
         checkpoint = db.prepare(`INSERT INTO live_lobbies (channel_id,data,saved_at) VALUES (?,?,?)
             ON CONFLICT(channel_id) DO UPDATE SET data=excluded.data, saved_at=excluded.saved_at
             WHERE live_lobbies.data <> excluded.data`);
@@ -339,7 +342,8 @@ function readRows(table) {
     });
 }
 function loadLobbies() { return db ? readRows("live_lobbies") : []; }
-function close() { ratingCache.clear(); db?.close(); db = null; checkpoint = null; }
+const prefixes=new Map();
+function close() { prefixes.clear(); ratingCache.clear(); db?.close(); db = null; checkpoint = null; }
 
 /** Records an AFK incident and drops those older than 24 hours. */
 function logAbsence(guild,player,game,now=Date.now()){
@@ -364,6 +368,17 @@ function savePreference(guild,player,first,second=null) {
 }
 
 module.exports = {
+    prefix(guild){return prefixes.get(guild);},
+    savePrefix(guild,value){
+        if(!db||!guild)throw Error("Storage unavailable");
+        if(value===null){
+            db.prepare("DELETE FROM server_prefixes WHERE guild=?").run(guild);
+            prefixes.delete(guild);
+        }else{
+            db.prepare("INSERT OR REPLACE INTO server_prefixes (guild,prefix) VALUES (?,?)").run(guild,value);
+            prefixes.set(guild,value);
+        }
+    },
     displayTheme(guild,owner="server") {
         if(guild && db)return db.prepare("SELECT theme FROM display_themes WHERE guild=? AND owner=?").get(guild,owner)?.theme;
     },

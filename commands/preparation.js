@@ -135,7 +135,7 @@ function open(i,l,user,action){
 }
 
 async function handle(i,[s,stamp,a,x,y],{lobby:l,user}){
-    const fail=msg=>privateReply(i,msg);
+    const fail=msg=>privateReply(i,require("./prefix").examples(msg,i.guildId));
     const close=content=>i.update({content,embeds:[],components:[]});
     if(!l||l.started||l.quick)return fail("Setup is closed.");
     const host=s==="host";

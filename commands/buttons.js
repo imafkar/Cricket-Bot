@@ -16,7 +16,7 @@ const { helpCard } = require("./help");
 const { captainOf, sideOf, canManage } = require("../systems/players");
 const { userFrom } = require("./reply");
 
-const whisper = (i, payload) => i.reply({ ...(typeof payload === "string" ? { content: payload } : payload), flags: MessageFlags.Ephemeral });
+const whisper = (i, payload) => i.reply({ ...(typeof payload === "string" ? { content: require("./prefix").examples(payload,i.guildId) } : payload), flags: MessageFlags.Ephemeral });
 const NO_GAME = "That game is over. Use `-c` to open a new lobby.";
 
 async function updateGraphic(i,build,privateCopy=false){
@@ -56,7 +56,12 @@ function personal(i,summary){
     return theme?{...summary,theme}:summary;
 }
 const groups = {
-    theme: (i,args,ctx)=>require("./theme").handle(i,args,ctx),
+    theme: (i,args,ctx)=>require("./theme").handle(i,args,ctx,updateGraphic),
+    gallery(i){
+        const id=require("../utils/themes").parse(i.values?.[0]);
+        if(!id)return whisper(i,"Choose a design from 1 to 5.");
+        return updateGraphic(i,images=>require("./theme").preview(id,images));
+    },
     pref: (i,args,ctx)=>require("./preferences").handle(i,args,ctx),
     prep: (i,args,ctx)=>require("./preparation").handle(i,args,ctx),
     sub: (i,args,ctx)=>require("./team").respond(i,args,ctx),
@@ -199,7 +204,7 @@ const groups = {
         return flow.forfeit(lobby, side);
     },
     perf: (i,[page]) => require("./performance").refresh(i,page),
-    hp: i => i.update(helpCard(i.values[0])),
+    hp: i => i.update(helpCard(i.values[0],i.guildId)),
     ld: i => showLeaders(i,i.values[0]),
     ldsection: i => showLeaders(i,boards.groups[i.values[0]]?.keys?.[0]),
     async profile(i,[id,scope,previous]) {
@@ -207,7 +212,7 @@ const groups = {
         if (!["all","ranked","practice"].includes(scope) || !db.available()) return whisper(i,"Stats are unavailable.");
         const author=i.message.embeds[0]?.author;
         if (!author) return whisper(i,"Open a new profile with `-stats`.");
-        const who={id,theme:db.displayTheme(i.guildId,id)||db.displayTheme(i.guildId),name:author.name,avatar:author.iconURL || author.icon_url};
+        const who={id,prefix:require("./prefix").current(i.guildId),theme:db.displayTheme(i.guildId,id)||db.displayTheme(i.guildId),name:author.name,avatar:author.iconURL || author.icon_url};
         let c;
         return updateGraphic(i,images=>{
             if(c===undefined){

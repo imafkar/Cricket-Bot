@@ -9,6 +9,7 @@ const help = require("./help").handlers;
 // [names, handler, needs an open lobby?]
 const extra = require("./extra");
 const TABLE = [
+    [["prefix"],require("./prefix").command],
     [["themes"],require("./theme").gallery],
     [["theme"],require("./theme").command],
     [["vc","acting","sub","ready","break"],require("./team").command,true],

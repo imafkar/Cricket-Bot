@@ -10,6 +10,7 @@ const discord = require("./systems/discord");
 const graphics = require("./utils/graphics");
 const metrics = require("./utils/metrics");
 const { handleCommand } = require("./commands");
+const prefix=require("./commands/prefix");
 const { handleInteraction } = require("./commands/buttons");
 
 if (!process.env.DISCORD_TOKEN?.trim() || process.env.DISCORD_TOKEN === "paste-your-bot-token-here") {
@@ -38,7 +39,7 @@ let ready = false;
 
 client.once(Events.ClientReady, async () => {
     console.log(`🏏 Mid Wicket online as ${client.user.tag}`);
-    client.user.setActivity("-help  •  -quick to play", { type: ActivityType.Custom });
+    client.user.setActivity("Mention me with help to play", { type: ActivityType.Custom });
     // Install missing application icons without delaying lobby recovery.
     if (process.env.CRICKET_TEXT_ONLY !== "1") {
         try {
@@ -79,7 +80,8 @@ client.on(Events.MessageCreate, async message => {
         if (!message.guild) return await handleDM(message);
         const lobby = store.lobbies.get(message.channel.id);
         if (lobby) flow.noteChatter(lobby);
-        if (message.content.startsWith(config.PREFIX)) await handleCommand(message, message.content.slice(config.PREFIX.length));
+        const command=prefix.parse(message);
+        if(command!==null)await handleCommand(message,command);
     } catch (error) {
         console.error("Command error:", error);
         await message.channel.send("Something went wrong with that command. The details are in the bot's terminal.").catch(() => {});

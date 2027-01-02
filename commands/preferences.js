@@ -82,6 +82,6 @@ async function command(ctx){
     const pref=db.rolePreference(guild,user.id),p=eligible(l)&&findPlayer(l,user.id);
     return send(message,{embeds:[embed(args.length?"Role preference saved":"My role",
         (pref?names[pref.first]+(pref.second?" → "+names[pref.second]:""):"Flexible · No saved preference")+
-        "\n"+(p?status(l,p):"Applies when you join a new team. You can use -role alr bat."))]});
+        "\n"+(p?status(l,p):require("./prefix").examples("Applies when you join a new team. You can use -role alr bat.",message.guild.id)))]});
 }
 module.exports={handle,command,status};

@@ -16,6 +16,7 @@ const handlers = {
         const scope = args.map(a=>a.toLowerCase()).find(a=>["practice","ranked"].includes(a)) || "all";
         const c = db.career(message.guild.id,who.id,scope);
         if(c && scope!=="practice")c.careerRank=db.careerEntry(message.guild.id,who.id);
+        who.prefix=require("./prefix").current(message.guild.id);
         who.theme=db.displayTheme(message.guild.id,who.id)||db.displayTheme(message.guild.id);
         const card = await views.statsCard(who,c,scope,attachments(message));
         try { return await send(message,card); }
@@ -38,7 +39,7 @@ const handlers = {
     },
     async history({ message }) {
         if (!db.available()) return notice(message, OFF);
-        return send(message, views.historyCard(db.history(message.guild.id)));
+        return send(message, views.historyCard(db.history(message.guild.id),require("./prefix").current(message.guild.id)));
     }
 };
 
