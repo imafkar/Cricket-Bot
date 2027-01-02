@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const { AttachmentBuilder, EmbedBuilder } = require("discord.js");
+const { AttachmentBuilder, EmbedBuilder, Options } = require("discord.js");
 const config = require("../config");
 const db = require("../database/db");
 Object.assign(config, { NEXT_BALL_MS: 0, BOT_BALL_DELAY_MS: 1, CATCH_DELAY_MS: 1 });
@@ -31,8 +31,43 @@ test.before(async () => {
 test.after(() => { server.closeAllConnections(); server.close(); db.close(); for (const l of store.lobbies.values()) flow.clearTimers(l); });
 test.beforeEach(() => { calls.length = 0; reply = null; });
 
+test("queued reminders recheck locks and discard completed turns at dispatch", async t => {
+    const traffic = require("../systems/traffic");
+    const old = config.REMINDER_MS;
+    config.REMINDER_MS = 100;
+    t.after(() => { config.REMINDER_MS = old; });
+    for (const complete of [false, true]) {
+        const w = world();
+        await w.say("1", "-duel 1");
+        await w.press("2", "lb:join");
+        const l = w.lobby();
+        l.toss = { winner: "A", decision: "BAT", stage: "DONE" };
+        await flow.startMatch(l);
+        const run = traffic.run;
+        let dispatch;
+        try {
+            traffic.run = (job, priority) => priority !== require("../utils/priority").REQUEST ? run(job, priority) : new Promise(resolve => {
+                dispatch = () => resolve(job());
+                traffic.run = run;
+            });
+            await until(() => dispatch, 2000, "reminder queued");
+            const inn = l.match.innings[0];
+            assert.ok(flow.submit(l, inn.striker, 2).ok);
+            if (complete) assert.ok(flow.submit(l, inn.bowler, 3).ok);
+            dispatch();
+            await wait(20);
+            const reminders = w.channel.all.filter(p => p.content?.includes("Picks close"));
+            assert.equal(reminders.length, complete ? 0 : 1);
+            if (!complete) assert.deepEqual(reminders[0].allowedMentions.users, [inn.bowler]);
+        } finally {
+            traffic.run = run;
+            await setup.close(l);
+        }
+    }
+});
+
 let seq = 0;
-const tap = (id, token = "token" + ++seq) => ({ token, applicationId: "123", message: { id }, client: { options: { allowedMentions: { parse: ["users"], repliedUser: false } } } });
+const tap = (id, token = "token" + ++seq) => ({ token, applicationId: "123", message: { id }, client: { options: Options.createDefault() } });
 const card = () => ({ content: "hi", embeds: [new EmbedBuilder().setTitle("t")], components: [], attachments: [], files: [new AttachmentBuilder(Buffer.from("PNG"), { name: "live.png" })] });
 
 test("a tapped card is edited through its tap, with the image and without the bot token", async () => {
@@ -44,6 +79,58 @@ test("a tapped card is edited through its tap, with the image and without the bo
     assert.match(calls[0].body, /live\.png/);
     assert.equal(sent.attachments[0].name, "live.png");
     assert.equal(payload.attachments.length, 0, "the payload stays reusable for a fallback");
+});
+
+test("deadlines are stamped at dispatch and corrections keep the image and buttons", async t => {
+    const w=world(), lobby={channelId:w.channel.id}, cache={}, clock={ms:30000};
+    const traffic=require("../systems/traffic");
+    let release;
+    const queue=t.mock.method(traffic,"run",job=>new Promise(resolve=>{release=()=>resolve(job());}));
+    const payload=card();
+    payload.embeds[0].setDescription("Closes <t:123:R>").setImage("attachment://live.png");
+    const send=w.channel.send.bind(w.channel);
+    w.channel.send=async p=>({...await send(p),attachments:[{name:"live.png",id:"9",url:"https://example.org/live.png"}]});
+    const pending=discord.liveCard(lobby,null,payload,cache,()=>assert.fail(),clock);
+    await until(()=>release);
+    assert.equal(clock.estimate,undefined);
+    const before=Date.now();
+    release();
+    const sent=await pending;
+    queue.mock.restore();
+    assert.ok(clock.estimate>=before+30000);
+    assert.equal(sent.embeds[0].description,"Closes <t:"+Math.floor(clock.estimate/1000)+":R>");
+    taps.remember(tap(sent.id),Promise.resolve());
+    t.after(()=>taps.forget(sent.id));
+    const deadline=clock.estimate+2000;
+    await discord.correctClock(lobby,sent.id,cache,deadline,()=>true);
+    const patch=JSON.parse(calls[0].body);
+    assert.equal(patch.embeds[0].image.url,"https://example.org/live.png");
+    assert.equal(patch.embeds[0].description,"Closes <t:"+Math.floor(deadline/1000)+":R>");
+    for(const key of ["content","components","attachments"])assert.equal(patch[key],undefined);
+    assert.equal(w.channel.edits,0);
+    await discord.correctClock(lobby,sent.id,cache,deadline,()=>true);
+    assert.equal(calls.length,1,"already corrected or merged");
+    let ack;
+    taps.remember(tap(sent.id),new Promise(resolve=>{ack=resolve;}));
+    let current=true;
+    const late=discord.correctClock(lobby,sent.id,cache,deadline+1000,()=>current);
+    await wait(15);
+    current=false;
+    ack();
+    await late;
+    assert.equal(calls.length,1,"stale after ACK");
+    assert.equal(w.channel.edits,0);
+});
+
+test("superseded corrections leave the ordinary message budget available", async()=>{
+    const {MessageBudget}=require("../systems/traffic");
+    const budget=new MessageBudget(1,50);
+    await budget.run(()=>true);
+    let current=true;
+    const stale=budget.run(()=>assert.fail(),undefined,()=>current);
+    current=false;
+    assert.equal(await stale,null);
+    assert.equal(budget.starts.length,0);
 });
 
 test("tap edits are not held to 50 a second", async () => {

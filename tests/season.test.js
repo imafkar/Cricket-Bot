@@ -56,7 +56,7 @@ test("dropped and caught chances share credit without touching actual figures",(
         assert.equal(hitter.outPicks?.[6]||0,Number(caught));
     }
 });
-function save(ranked=1){
+function save(ranked=1, username){
     const players={},stats={},rows=[],histories={bat:{},bowl:{}};
     for(const [id,runs,side] of [["101",24,"A"],["102",18,"A"],["103",6,"B"]]){
         players[id]={name:"Human"+id,role:"alr",side};
@@ -68,9 +68,55 @@ function save(ranked=1){
         histories.bowl[id]=[2,3,4,1,6,5];
     }
     histories.duels={"101":{"103":{balls:5,runs:6,wickets:1}}};
+    if(username) rows[0].username=rows[0].name=username;
     db.recordMatch({lobby:{guildId:"guild",channelId:"test",overs:1,teamAName:"A",teamBName:"B",match:{histories}},
         summary:{players,innings:[{stats}]},winner:"B",result:"B won",ranked,potmId:null,rows});
 }
+test("leaderboard backfill survives restart and leaves every original match row and rank intact",async t=>{
+    const fs=require("node:fs"), path=require("node:path"), Database=require("better-sqlite3");
+    const {migrateUsernames}=require("../systems/leaderboardNames");
+    const boards=require("../utils/leaderboards");
+    const dir=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"mw-names-"));
+    const file=path.join(dir,"test.db");
+    t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
+    assert.ok(db.open(file));
+    for(let i=0;i<10;i++)save();
+    save(0);
+    db.close();
+    const legacy=new Database(file);
+    legacy.exec("DROP TABLE leaderboard_usernames");
+    const snapshot=conn=>["matches","player_matches","player_details","player_insights"]
+        .map(table=>conn.prepare("SELECT * FROM "+table+" ORDER BY rowid").all());
+    const original=snapshot(legacy);
+    legacy.close();
+    assert.ok(db.open(file));
+    const all=()=>Object.keys(boards.metrics).map(key=>boards.entries("guild",key));
+    const prior=all(),ratings=structuredClone(db.ratings("guild"));
+    const calls=[];
+    const users={async fetch(id){
+        calls.push(id);
+        if(id==="102")throw Object.assign(Error("unknown"),{code:10013});
+        if(id==="103")throw Error("temporary");
+        return {id,username:"actual_101",globalName:"Different Name"};
+    }};
+    assert.deepEqual(await migrateUsernames(users,0),{updated:1,unavailable:1,deferred:1});
+    assert.deepEqual(calls.sort(),["101","102","103"]);
+    assert.deepEqual(all(),prior.map(rows=>rows.map(r=>r.userId==="101"?{...r,name:"actual_101"}:r)));
+    for(const key of boards.groups.rankings.keys)assert.equal(boards.entries("guild",key)[0].name,"actual_101");
+    db.close();
+    assert.ok(db.open(file));
+    assert.deepEqual(db.ratings("guild"),ratings);
+    assert.deepEqual(db.missingUsernames(),["103"]);
+    await migrateUsernames({fetch:async id=>({id,username:"actual_103"})},0);
+    assert.deepEqual(db.missingUsernames(),[]);
+    assert.equal(boards.entries("guild","overall")[0].name,"actual_101");
+    const check=new Database(file,{readonly:true});
+    try {assert.deepEqual(snapshot(check),original);} finally {check.close();}
+    save(0,"renamed_101");
+    assert.equal(db.backfillUsername("101","stale"),0);
+    assert.equal(boards.entries("guild","overall")[0].name,"renamed_101");
+    assert.deepEqual(db.ratings("guild"),ratings);
+});
 test("ranked profiles, cap leaders, trends, opponents and pick breakdowns share saved data",async t=>{
     db.open(":memory:");t.after(db.close);
     save(0);

@@ -182,6 +182,8 @@ async function handle(i,[s,stamp,a,x,y],{lobby:l,user}){
             if(!Number.isInteger(n)||n!==0&&(n<Math.max(config.MIN_TEAM,l.teamA.length,l.teamB.length)||n>config.MAX_TEAM))return fail("Choose a valid team size.");
             l.teamSize=n||null;
             store.settle(l);
+        }else if(a==="theme"){
+            return fail("Theme selection moved to `-theme` for bot owners. Use `-themes` to browse.");
         }else if(a==="level"||a==="overs"){
             const result=a==="level"?actions.setDifficulty(l,user,v):actions.setOvers(l,user,Number(v));
             if(result.error)return fail(result.error);

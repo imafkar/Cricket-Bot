@@ -377,10 +377,12 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
     if (out) {
         ws.wickets += 1;
         ws.streak += 1;
-        const fielder = catchResult && findPlayer(lobby, catchResult.fielderId);
+        const mutualTimeout = catchResult?.miss === "both";
+        const fielder = catchResult && !mutualTimeout && findPlayer(lobby, catchResult.fielderId);
         if (fielder) inn.stats[fielder.id].catches += 1;
         const text = fielder?.id===bowlerId ? "c & b "+bowler.name : fielder ? `c ${catcherName(fielder)} b ${bowler.name}` : `b ${bowler.name}`;
-        event.wicket = dismiss(lobby, inn, batterId, fielder ? "Caught" : "Bowled", text,
+        event.wicket = dismiss(lobby, inn, batterId, mutualTimeout ? "AFK" : fielder ? "Caught" : "Bowled",
+            mutualTimeout ? text+" (AFK)" : text,
             { bowlerId, fielderId: fielder?.id || null });
         event.incoming = bringIn(match, inn, batterId);
         if (ws.streak === 3) { ws.hatTricks=(ws.hatTricks||0)+1; event.milestones.push({ type: "HATTRICK", playerId: bowlerId }); ws.streak=0; }
@@ -398,7 +400,7 @@ function applyBall(lobby, match, { bat, bowl, catchResult = null }) {
         // Snapshot after scoring, before the over can roll over or a sub can enter.
         event.chance={
             ball:inn.balls,batterId,bowlerId,fielderId:catchResult.fielderId,
-            shot:bat,runs,caught:out,miss:catchResult.miss||null,
+            shot:bat,runs,caught:out && catchResult.miss!=="both",miss:catchResult.miss||null,
             score:inn.score,wickets:inn.wickets,batterRuns:bs.runs,balls:bs.balls
         };
         (inn.chances??=[]).push(event.chance);

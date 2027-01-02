@@ -1,5 +1,8 @@
 # Unreleased
 
+- Reuse confirmed interactions during overlapping picks, discard superseded edits and combine duplicate deletes. Under load, short clock corrections can ride on the next pick and a standalone over can reuse a tapped message in a quiet channel.
+- Cache fixed live backgrounds for designs 03 and 05. Give closing cards more render slots during a rush while continuing to serve queued profiles. Added seeded traffic runs and a byte comparison across all five designs.
+
 - Group compatible final cards during simultaneous finishes and open their analysis privately. Preserve the image files and order. Reuse an eligible tapped message for the final over, skip stale updates at the innings change and defer lower-priority cleanup.
 
 - Enforced the match cap for starts, resumes, cups, Super Overs and restart recovery. Timed breaks keep their slot. Saved overflow retries automatically.

@@ -1,5 +1,33 @@
 # Mid Wicket player guide
 
+Player cards use Discord usernames. Discord may still display server nicknames in clickable mentions. Saved scorecards keep the names recorded when the match was played.
+
+## Graphics themes
+
+Anyone can run `-themes` or `-theme all` to compare all five live scoreboards in one message, even outside a lobby. Without attachment permission the bot lists their names. Use `-theme preview 3` for one public sample or `-theme preview` for a menu that returns a private preview.
+
+**Only the two bot owners can change themes**, including personal preferences. The gear menu no longer includes a theme selector. In an open lobby, `-theme` shows the owners a selection menu and everyone else a preview menu. Only the person who opened a menu can use it.
+
+| Design | Appearance | Team badge |
+| --- | --- | --- |
+| 01 Premier | Bright team colours, diagonal stripes and square delivery tiles | Circle |
+| 02 International | Violet, mint and light tables with the score on the right | Rounded square |
+| 03 Midnight Gold | Navy with gold highlights and a right-side wicket portrait | Circle |
+| 04 Elite | White panels, blue headings and team accents | Rounded square |
+| 05 MW Signature | Navy, team gradients, curved lines and gold accents | Circle |
+
+| Bot owner command | Effect |
+| --- | --- |
+| `-theme 2` or `-theme International` | Apply to this lobby. The toss, lineup and readiness stay intact. |
+| `-theme random` | Choose one design now. It stays the same throughout the game. |
+| `-theme reset` | Copy the current server default to the lobby. |
+| `-theme server 4` | Set the default for new lobbies, quick games and rematches. Existing matches keep their selection. |
+| `-theme server reset` | Restore 05 MW Signature for future games. |
+| `-theme me 1` | Set your profile header colours and your private scorecards in this server. |
+| `-theme me reset` | Inherit the server colours on your profile and the match design on private scorecards. |
+
+Try `-help theme` in Discord. Quick games and started matches are locked. Public scorecards use the match design, even if the viewer has a personal preference. Your profile colours follow your account when someone looks up your stats. The toss coin, buttons and gameplay are shared across designs. Team badges show abbreviations. Custom logo uploads are not available yet.
+
 ## A delivery
 
 Tap one number on the shared keypad. Invalid picks show your legal range privately. During a catch the selected fielder can tap **History**. Different numbers score the shot. Matching numbers give a catch or direct wicket according to your role, pre-ball score and consecutive picks. A dropped catch scores half rounded up. See [full rules and examples](RULES.md).
@@ -12,6 +40,7 @@ Use **-help protection**, **-help shots**, **-help catches**, **-help team** and
 |---|---|
 | `-help`, `-ping` | Browse help or check the connection |
 | `-c`, `-create` | Open a classic lobby |
+| `-c 11`, `-create 11` | Open an 11v11 lobby with 20 overs per side. The host joins and the other spots stay open. Change overs in Settings or with `-so 10`. |
 | `-quick [overs] [size] [difficulty]` | Practice against bots, default two overs and four a side |
 | `-duel [overs]` | Open a two-player game, default one over |
 | `-sprint [difficulty]` | One over and two wickets per side against bots |
@@ -173,6 +202,8 @@ Use **-stats** or **-stats @player**. Switch between all, ranked and practice ma
 Equal all-time totals share a place. Server rankings always exclude practice. MVP points are runs plus 20 per wicket and 10 per catch. A 3–4 wicket haul and a 5+ haul are separate buckets. A duck is a dismissal for zero with at least one ball faced. A golden duck uses one ball. These summary-based counts can include AFK retirement after facing balls. Detailed tracking begins with the new player_details table. Existing matches still count for totals, but detailed milestones, keeper catches, hat-tricks and pressure figures are not backfilled. See [pressure rules](tests/pressure-500k.md) for thresholds.
 
 ## Leaderboard menu
+
+Leaderboards use Discord usernames. If a lookup is still pending or the account is unavailable, the saved name appears instead. Reopen `-lb` or switch categories to refresh the display. Past match scorecards keep their original names.
 
 **-lb** and **-lb mvp** open the all-time MVP leaderboard for this server. The first dropdown changes section and opens its first leaderboard. The second switches metrics within that section. Both update the same message. Type a key directly, for example **-lb fast50**. Equal scores share a rank.
 

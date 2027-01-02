@@ -6,6 +6,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { monitorEventLoopDelay } = require("node:perf_hooks");
 const [count = 200, seconds = 30] = process.argv.slice(2).filter(a => !a.startsWith("-")).map(Number);
+// Independent input stream per channel, unaffected by other channels' response order.
+const seed=Number(process.argv.find(x=>x.startsWith("--seed="))?.split("=")[1]);
+const streams=new WeakMap();
+function random(l){
+    if(!Number.isFinite(seed))return Math.random();
+    let x=streams.get(l)??(seed^Math.imul(Number(l.channelId.slice(4))+1,2654435761));
+    x=(Math.imul(x,1664525)+1013904223)>>>0;
+    streams.set(l,x);
+    return x/4294967296;
+}
 const NETWORK_MS = 80;
 const limited=process.argv.includes("--limited"), burst=process.argv.includes("--burst");
 const turnover=process.argv.includes("--turnover");
@@ -54,6 +64,13 @@ async function benchmark() {
     }
 }
 
+const editTypes={};
+function noteEdit(p) {
+    const text=p.embeds?.[0]?.data?.description ?? p.embeds?.[0]?.description ?? "";
+    const key=!p.components?"clock":text.includes("Next ball")?"countdown":text.includes("Catch!")?"catch":
+        text.includes("Pick a number")?(text.includes("✅")?"picked":"open"):"other";
+    editTypes[key]=(editTypes[key]||0)+1;
+}
 const calls = {}, channels = new Map();
 let bytes = 0, seq = 1;
 /** One pretend request. */
@@ -101,7 +118,7 @@ function channel(id) {
         if(files.some(f=>f.name.startsWith("live.")))visibleLive.add(m.id);
         if(collecting)c.posts.push({id:m.id,at:performance.now(),closing:files.some(f=>closingFiles.has(f)),files:files.map(f=>f.name)});
         return m; }, messages: {
-        edit: async (id, p) => {const m=await request("edit", p); trackEdit(id,p.files); return {...m,id};}, delete: async id => {await request("delete");visibleLive.delete(id);} } };
+        edit: async (id, p) => {noteEdit(p);const m=await request("edit", p); trackEdit(id,p.files); return {...m,id};}, delete: async id => {await request("delete");visibleLive.delete(id);} } };
     channels.set(id, c);
 }
 function tap(lobby) {
@@ -116,7 +133,7 @@ async function play(lobby, stop) {
         if(!store.isCurrent(lobby)||stop.now)return;
         const m = lobby.match, ball = m?.ball;
         if (m?.choice) {
-            await wait(1500 + Math.random() * 2000);
+            await wait(1500 + random(lobby) * 2000);
             if(stop.now)return;
             for (const t of m.choice?.tasks || []) if (!t.done) { if (flow.choose(lobby, t.captain, t.kind, ["auto"]).ok) tap(lobby); break; }
             continue;
@@ -126,10 +143,11 @@ async function play(lobby, stop) {
         done = key;
         const inn = m.innings.at(-1), pair = ball.phase === "CATCH" ? [inn.striker, ball.fielderId] : [inn.striker, inn.bowler];
         await Promise.all(pair.map(async id => {
-            await wait(1000 + Math.random() * 4000);
+            const delay=1000+random(lobby)*4000, pick=random(lobby);
+            await wait(delay);
             const range = flow.options(lobby, id)?.range;
             if (!range || stop.now) return;
-            if (flow.submit(lobby, id, range.min + Math.floor(Math.random() * (range.max - range.min + 1))).ok) tap(lobby);
+            if (flow.submit(lobby, id, range.min + Math.floor(pick * (range.max - range.min + 1))).ok) tap(lobby);
         }));
     }
 }
@@ -176,6 +194,7 @@ async function runMatches(){
         channel(id);
         const l = store.createLobby({ guildId: "perf", channelId: id, hostId: n + "00" });
         for (let p = 0; p < 22; p++) store.addPlayer(l, { id: n + String(p).padStart(2, "0"), name: "Player " + n + " " + p });
+        if(process.argv.includes("--themes")) l.theme=n%5+1;
         l.overs = turnover?1:20;
         l.toss = { winner: "A", decision: "BAT", stage: "DONE" };
         return l;
@@ -205,9 +224,11 @@ async function runMatches(){
         return;
     }
     const stop = { now: false };
-    await Promise.all(lobbies.map(async l => { await wait(Math.random() * 3000); const r = await flow.startMatch(l); if (r?.error) throw Error(r.error); void play(l, stop); }));
+    await Promise.all(lobbies.map(async l => { await wait(random(l) * 3000); const r = await flow.startMatch(l); if (r?.error) throw Error(r.error); void play(l, stop); }));
     await wait(8000); // let openers and first balls spread out
     for (const k of Object.keys(calls)) delete calls[k];
+    for (const k of Object.keys(editTypes)) delete editTypes[k];
+    const beforeRequests = metrics.snapshot().totals;
     bytes = 0;
     const balls = () => lobbies.reduce((n, l) => n + l.match.innings.reduce((s, i) => s + i.balls, 0), 0);
     const delay = monitorEventLoopDelay({ resolution: 10 });
@@ -238,6 +259,10 @@ async function runMatches(){
     const bot = (calls.send || 0) + (calls.edit || 0) + (calls.delete || 0);
     console.log("\n" + count + " matches, " + seconds + " s, " + n + " balls");
     console.log("requests on the bot limit", (bot / seconds).toFixed(1) + "/s,", (bot / n).toFixed(2), "per ball", JSON.stringify(calls));
+    console.log("ordinary edit mix",JSON.stringify(editTypes));
+    const totals = metrics.snapshot().totals;
+    const keys = ["liveSend","liveEdit","liveTap","clockNeeded","clockEdit","clockTap","liveDuplicate"];
+    console.log("live operations", JSON.stringify(Object.fromEntries(keys.map(k=>[k,(totals[k]||0)-(beforeRequests[k]||0)]))));
     console.log("upload", (bytes * 8 / seconds / 1e6).toFixed(1), "Mbps   CPU", ((used.user + used.system) / seconds / 1e4).toFixed(0) + "% of one core   event loop p99", ms(delay.percentile(99) / 1e6), "  queue peak", queued);
 
     stop.now = true;

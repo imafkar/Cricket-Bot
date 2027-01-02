@@ -178,7 +178,11 @@ await probe("idle pause posting a card races a forfeit",async()=>{
 });
 await probe("quick timeout exposes a working Toss retry",async()=>{
   config.TOSS_TIMEOUT_MS=50;
-  const w=world();await w.say("10","-quick 1 4");
+  // Force the human side to call. A bot can otherwise call, win and start
+  // the match without ever presenting a human timeout to test.
+  const w=world(),random=Math.random;
+  try { Math.random=()=>0.25; await w.say("10","-quick 1 4"); }
+  finally { Math.random=random; }
   const l=w.lobby(),old=l.toss.uid;
   await until(()=>!l.toss,1500,"timeout");
   await setup.refresh(l);

@@ -1,8 +1,59 @@
 # Mid Wicket 3.4.0 verification
 
+## Repeating the 200-match comparison
+
+Keep an untouched copy of the pre-change project with the same test driver, dependencies, assets and worker settings. Run the following in each project in PowerShell. Run one process at a time, with the test suite stopped.
+
+```powershell
+foreach ($seed in 101,202,303) {
+    node tests/performance.js 200 25 --matches --limited --themes "--seed=$seed"
+    if ($LASTEXITCODE) { throw "Normal run failed" }
+    node tests/performance.js 200 --matches --burst --mixed --limited --themes "--seed=$seed"
+    if ($LASTEXITCODE) { throw "Heavy run failed" }
+}
+```
+
+The seed controls per-channel start delays, simulated response delays and number draws. The engine, asynchronous scheduling and number of turns reached can vary. The heavy scenario uses scripted deliveries. Compare both requests per ball and per second, the count of tap edits, last result time, cleanup and the number of delivered cards. Check each channel for missing or reordered highlights. The ordinary edit mix classifies the English prompts for diagnosis only.
+
+Run `node tests/compare-themes.js <baseline-directory>` against a trusted local baseline. It compares encoded bytes for eight cards in each of five themes on first and repeat renders, plus both widths and team colors for designs 03 and 05. Repeat with `MW_IMAGE_FORMAT=png` for the fallback. Run `node --test tests/load.test.js tests/capacity.test.js` for interaction and queue regressions, then `npm test` for the full suite.
+
+## Graphics themes
+
+Run `node --test tests/themes.test.js tests/live.test.js tests/signature.test.js` for theme selection, permissions, preview, lock, saved settings, all eight card types, long names, avatar fallbacks, unchanged attachments and custom controls. Run `npm test` for the full suite.
+
+For an isolated mixed-theme run use `node tests/performance.js 200 25 --matches --limited --themes`, then `node tests/performance.js 200 --matches --burst --mixed --limited --themes`. Each group of five consecutive simulated games uses designs 01 through 05. Omit `--themes` for the server default. See [measurements](PERFORMANCE.md).
+
+In a private Discord channel, run **-themes** before creating a lobby and verify five labeled samples. Use **-c 11** and confirm the gear has no theme selector. Check that a host or server administrator outside the owner list cannot set themes through commands or an older menu. As a listed bot owner, use **-theme 3** after the toss and check that the captain selections remain. Confirm that both badge shapes stay clear with three-letter abbreviations. Test a second server default, a personal override, an archived scorecard and a restart. After start, try the old menu and verify it cannot change the match. With Attach Files disabled, check that the score and picks remain available in text.
+
+## Human match flow audit
+
+Run from the repository root in separate Node processes.
+
+```sh
+node tests/audit/humans.js 200
+node tests/audit/stages.js
+node tests/audit/fuzz.js . 23 18 12 chaos
+node tests/audit/fuzz.js . 23 18 12 restart
+node tests/audit/fuzz.js . 23 18 12 fault
+node tests/performance.js 200 25 --matches --limited
+```
+
+The first script accepts 1–200 matches. It uses text cards, in-memory SQLite, accelerated transitions and 10–69 ms simulated send/edit latency. Each channel gets 22 chat counter events per delivery, duplicate taps, a sixth-ball catch and simultaneous captain decisions. Separate assertions cover 1.25 s delayed prompts, displayed deadlines, mutual timeouts and reminders delayed during delivery. Burial remains diagnostic. See [audit findings](AUDIT.md). The last command tests rendering separately with forced closure.
+
 Run **node --test tests/season.test.js tests/profile-pages.test.js tests/pressure.test.js** to check signed scoring, pressure, role changes, eligibility, ties, season isolation, the SQLite upgrade and all 15 dropdown categories. Use **node tests/penalty-250k.js** for the separate synthetic experiment.
 
 ## Capacity and request scheduling
+
+Run `node --test tests/capacity.test.js tests/live.test.js tests/load.test.js` to check queued reminders, late acknowledgements, expired interaction tokens, attachment retention and unchanged-card suppression. The clock test holds a send in the scheduler, checks that the estimate is computed at dispatch and inspects the actual interaction PATCH body on a local HTTP server. The patch must omit content, controls and attachments. A stale correction must leave the request budget available.
+
+For comparisons, stop test workloads first. Run these one at a time with unchanged worker and network settings.
+
+```sh
+node tests/performance.js 200 25 --matches --limited
+node tests/performance.js 200 --matches --burst --limited --mixed
+```
+
+Compare ordinary requests per ball alongside requests per second and deliveries completed. The transport counts sends, edits and deletes against the simulated bot limit. Tap requests use a separate route. The live operation counters cover regular card sends, ordinary edits, interaction edits, potential clock corrections, corrections actually dispatched by each route and duplicate edits skipped. A difference between potential and dispatched corrections includes merged, expired and superseded turns. The counters cover the measurement window only, so some work can cross its boundaries.
 
 Run `node --test tests/capacity.test.js` for the 201st match, concurrent Resume taps, reserved reconnect breaks, overflow recovery, rolling message budget and live priority. Repeat the short 200-match and mixed burst commands below with the production message scheduler enabled. Only the simulated transport is used. The Discord client REST guard requires a live smoke test.
 

@@ -10,10 +10,14 @@ const needHost = "Only the host or an admin can do that.";
 const running = "The match has already started.";
 const { grounds } = store;
 
-async function create({ guildId, channelId, user, botsOnly = false }) {
+async function create({ guildId, channelId, user, botsOnly = false, fullSide = false }) {
     if (store.lobbies.has(channelId)) return { error: "There's already a lobby in this channel. Use `-pl` to bring it down here, or `-yeet` to delete it." };
     if (store.full()) return { error: grounds };
     const lobby = store.createLobby({ guildId, channelId, hostId: user.id });
+    if (fullSide) {
+        lobby.teamSize = 11;
+        lobby.overs = 20;
+    }
     if (botsOnly) {
         while (store.addBot(lobby)) { /* fill both sides without reserving a host seat */ }
     } else store.addPlayer(lobby, user);

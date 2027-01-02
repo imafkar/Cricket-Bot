@@ -35,9 +35,9 @@ function dispatch() {
     for (const slot of workers) {
         if (!queue.length) break;
         if (!slot.ready || slot.job) continue;
-        // Under a wave of results, spend nine of ten turns on priority
+        // Under a wave of results, spend fifteen of sixteen turns on priority
         // work. Keep dispatching older profile requests throughout.
-        const job = slot.job = queue.shift(queue.lanes[FINISH].length>=config.CLOSING_BURST?10:5);
+        const job = slot.job = queue.shift(queue.lanes[FINISH].length>=config.CLOSING_BURST?16:5);
         metrics.time("queue",performance.now()-job.queuedAt);
         slot.worker.ref();
         slot.since = performance.now();

@@ -13,7 +13,8 @@ const names={all:"All matches",ranked:"Ranked matches",practice:"Practice"};
 const formColor={W:"#006357",L:"#c71b41",T:"#7d5611"};
 
 // Local drawing state keeps simultaneous avatar loads independent.
-function surface(){
+function surface(theme){
+    const colours=require("./broadcast").palette(theme);
     const cv=createCanvas(1200,1980),g=cv.getContext("2d");
     g.scale(2,2);
     function rect(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
@@ -77,7 +78,7 @@ function surface(){
     }
     function header(){
         rect(0,0,600,990,ink);
-        rect(0,0,600,263,gradient(0,0,580,220,"#061342","#093db3","#0caaf4"));
+        rect(0,0,600,263,gradient(0,0,580,220,colours.header,colours.A,colours.B));
         g.save();g.beginPath();g.rect(0,0,600,263);g.clip();g.translate(472,149);
         for(let i=0;i<42;i++){g.rotate(Math.PI/21);path("M0 0 L750 0 750 34Z","#ffffff0c")}
         g.restore();
@@ -86,7 +87,7 @@ function surface(){
         path("M327 10 H600 V58 H301Z",ink);
     }
     function finish(label){
-        rect(0,953,600,37,"#123b9d");
+        rect(0,953,600,37,colours.header);
         mid(label.toUpperCase(),300,971,18,ice,571,"MW Strong");
         return encode(cv);
     }
@@ -96,7 +97,7 @@ function surface(){
 
 async function profileImage(user,c,scope="all",avatar=null,page="overview"){
     if(!c?.matches)return null;
-    const {g,rect,gradient,path,circle,text,end,mid,grid,strip,table,finish}=surface();
+    const {g,rect,gradient,path,circle,text,end,mid,grid,strip,table,finish}=surface(user.theme);
     const onlyRanked=["ranks","impact","progress","hall"].includes(page);
     const filter=onlyRanked?"Ranked matches":names[scope];
     const career=c.careerRank||c.ranks?.entry||c.detail?.entry;

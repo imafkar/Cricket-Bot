@@ -73,19 +73,30 @@ async function start() {
     await until(()=>l.match.ball && l.cardId);
     return {w,l,inn:engine.cur(l.match)};
 }
+test("restored players use usernames and named bots keep their names",()=>{
+    const lobby={channelId:"names",teamA:[{name:"Nick",username:"alex_01"}],
+        teamB:[{name:"Ayaan Khan",username:"Bot 1",isBot:true}],outgoing:{1:{name:"Old",username:"sky"}},
+        match:{offers:{A:{to:{name:"New",username:"river"}}}}};
+    store.registerSaved(lobby);
+    assert.equal(lobby.teamA[0].name,"alex_01");
+    assert.equal(lobby.teamB[0].name,"Ayaan Khan");
+    assert.equal(lobby.outgoing[1].name,"sky");
+    assert.equal(lobby.match.offers.A.to.name,"river");
+});
 test("lobby edits replace the roster and recover from a refused attachment",async()=>{
     const w=world();
-    await w.say("10","-c");
+    await w.say("10","-c",{name:"Server nickname"});
     const lobby=w.lobby(), id=lobby.messageId;
     const card=()=>w.channel.live.get(id);
     assert.equal(card().files[0].name,"lobby.webp");
-    assert.match(card().files[0].description,/Player10 BAT captain/);
+    assert.match(card().files[0].description,/user10 BAT captain/);
+    assert.doesNotMatch(card().files[0].description,/Server nickname/);
     await w.press("20","lb:join");
-    await until(()=>card().files[0].description.includes("Player20"));
+    await until(()=>card().files[0].description.includes("user20"));
     await w.press("10","lb:fill");
     await until(()=>card().files[0].description.includes(" bot"));
     await w.press("20","lb:switch");
-    await until(()=>card().files[0].description.split("Team B")[0].includes("Player20"));
+    await until(()=>card().files[0].description.split("Team B")[0].includes("user20"));
     const edit=w.channel.messages.edit;
     w.channel.messages.edit=async(mid,p)=>{
         if(p.files?.length) throw Object.assign(Error("no files"),{code:50013});
@@ -172,7 +183,8 @@ test("an ordinary over change pings only the bowling captain, including on text 
     await until(()=>snapshot(w,l)?.components?.[0]?.components[0]?.custom_id.startsWith("ch:") && l.match.choice);
     assert.ok(rejected);
     assert.equal(snapshot(w,l).content,"<@"+l.captainB+">");
-    assert.deepEqual(snapshot(w,l).allowedMentions.users,[l.captainB]);
+    // Check the original ping. A silent deadline correction can already have edited the card.
+    assert.deepEqual(w.channel.all.find(m=>m.id===l.cardId).allowedMentions.users,[l.captainB]);
     const chosen=l.match.choice.tasks[0].options.at(-1);
     await w.say(l.captainB,"-next <@"+chosen+">");
     assert.equal(inn.bowler,chosen);
@@ -192,9 +204,11 @@ test("returning strikers get a new ping without pinging the unchanged bowler",as
         assert.deepEqual(w.channel.last().allowedMentions.users,[id]);
         const posted=l.cardId;
         assert.notEqual(posted,old);
+        const edits=w.channel.edits;
         await flow.showCard(l);
         assert.equal(l.cardId,posted);
-        assert.deepEqual(snapshot(w,l).allowedMentions.users,[]);
+        assert.equal(w.channel.edits,edits,"identical card requires no edit");
+        assert.equal(w.channel.last().id,posted);
     }
 });
 
@@ -270,7 +284,7 @@ test("an over shows one to six outcomes, then resets on the next delivery",async
     assert.doesNotMatch(card.files[0].description,/last over/i);
     assert.deepEqual(card.attachments,[]);
     const img=card.files[0].attachment;
-    assert.equal(size(img)[0],800);
+    assert.equal(size(img)[0],880);
     assert.equal(img,normal(views.matchCard(l)).files[0].attachment,"an unchanged board reuses its image");
     assert.match(card.files[0].description,/Run rate 16\.0/);
     inn.played = {bat:3,bowl:1,tag:null};
@@ -333,7 +347,7 @@ test("pick, countdown and opening are distinct, and stale clicks cannot play the
     const a=await w.pick(inn.striker,4);
     assert.match(a.replies[0].content,/waiting for the other pick/);
     await flow.showCard(l);
-    assert.match(text(w,l),/✅ \*\*Player10.*⏳ \*\*Player80/);
+    assert.match(text(w,l),/✅ \*\*user10.*⏳ \*\*user80/);
     assert.equal(m.nextAt,null);
     await w.pick(inn.bowler,2);
     await until(()=>text(w,l)?.includes("Next ball in 3"));
@@ -391,6 +405,8 @@ test("timer edits reuse the existing image, and upload refusals still allow pick
     const file={name:"live.webp",id:"9000",url:"https://example.org/live.webp"};
     w.channel.send=async p=>({...await send(p),attachments:[file]});
     const message=await discord.liveCard(l,null,payload,cache,fallback);
+    // Change the pick indicator while retaining exactly the same strip.
+    l.match.ball.bat=2;
     const updated=await discord.liveCard(l,message.id,views.matchCard(l),cache,fallback);
     assert.deepEqual(updated.files,[]);
     assert.deepEqual(updated.attachments,[{id:"9000"}]);
@@ -482,7 +498,7 @@ test("every kind of wicket has its own attached image, and no message links to T
     await w.pick(inn.striker,2); await w.pick(l.match.ball.fielderId,2);
     await until(()=>w.channel.all.some(m=>m.files?.[0]?.name==="wicket.webp"));
     await until(()=>l.match.choice && snapshot(w,l)?.components?.[0]?.components[0]?.custom_id.startsWith("ch:"));
-    assert.deepEqual(snapshot(w,l).allowedMentions.users,[l.captainA]);
+    assert.deepEqual(w.channel.all.find(m=>m.id===l.cardId).allowedMentions.users,[l.captainA]);
     assert.equal(snapshot(w,l).content,"<@"+l.captainA+">");
     assert.equal(get.mock.calls[0].arguments[0],"https://cdn.discordapp.com/avatars/"+dismissed+"/test.png");
     assert.deepEqual(renderSpy.mock.calls[0].arguments[1],avatar);
@@ -591,8 +607,8 @@ test("long player names cannot move or overwrite the live figures",async()=>{
         const g=createCanvas(img.width,img.height).getContext("2d");
         g.drawImage(img,0,0);
         return [
-            g.getImageData(644,0,156,140).data,
-            g.getImageData(500,140,177,65).data
+            g.getImageData(680,68,187,160).data,
+            g.getImageData(455,228,294,61).data
         ];
     }
     assert.deepEqual(await figures("A"),await figures("Maximilian_Williamson_The_Third"));

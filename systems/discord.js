@@ -5,6 +5,7 @@ const config = require("../config");
 const permissions = require("./permissions");
 const taps = require("./taps");
 const metrics = require("../utils/metrics");
+const { relative } = require("../utils/format");
 
 // Bound multipart transfers across matches. Discord.js still enforces its route limits.
 // Plain edits, picks and message deletions never wait behind an image upload.
@@ -47,21 +48,102 @@ async function post(lobby, payload) {
     try { return await upload(payload, async data => { metrics.count("requests"); const channel=await channelOf(lobby); return traffic.run(()=>channel.send(data),priorityOf(data)); }); }
     catch (error) { return report("send a message", error); }
 }
+// Recheck time-sensitive messages after channel lookup and request budgeting.
+async function postWhen(lobby, build) {
+    try {
+        const channel = await channelOf(lobby);
+        return await traffic.run(() => {
+            const payload = build();
+            if (!payload) return null;
+            metrics.count("requests");
+            return channel.send(payload);
+        }, REQUEST);
+    } catch (error) { return report("send a reminder", error); }
+}
 async function edit(lobby, id, payload) {
     if (!id) return null;
     try { return await upload(payload, async data => { metrics.count("requests"); const channel=await channelOf(lobby); return traffic.run(()=>channel.messages.edit(id,data),priorityOf(data)); }); }
     catch (error) { return report("edit a message", error); }
 }
-// Reuse the existing file when the timer or a pick indicator changes.
-// The next scored ball replaces it instead of accumulating attachments.
-async function liveCard(lobby, id, payload, cache, fallback) {
+// Build time-sensitive parts after the interaction ACK or ordinary request queue.
+async function dispatchLive(channel, id, build, kind, valid) {
+    if (valid && !valid()) return null;
+    if (id && taps.has(id)) {
+        const edited = await taps.edit(id, build, kind==='live');
+        if (edited) {
+            metrics.count(kind + "Tap");
+            return edited;
+        }
+    }
+    return traffic.run(async () => {
+        // A button can be pressed while the ordinary request is waiting.
+        if (id && taps.has(id)) {
+            const edited = await taps.edit(id, build, kind==='live');
+            if (edited) {
+                metrics.count(kind + "Tap");
+                return edited;
+            }
+        }
+        const data = build();
+        if (!data) return null;
+        metrics.count("requests");
+        metrics.count(id ? kind + "Edit" : "liveSend");
+        return id ? channel.messages.edit(id,data) : channel.send(data);
+    }, kind==="clock"?REQUEST:LIVE, valid);
+}
+
+// Only replace the bot's own deadline line, never a timestamp in a name or note.
+function stamp(embed, deadline) {
+    const description = embed.description.replace(/((?:Closes|closes|Picked for you) )<t:\d+:R>/,
+        (_, label) => label + relative(deadline));
+    return { ...embed, description };
+}
+
+// A PATCH omitting attachments and components preserves both on the original message.
+async function correctClock(lobby, id, cache, deadline, current) {
+    const last = cache.visible;
+    if (!current() || last?.id !== id || !last.embed?.description) return;
+    const embed = stamp(last.embed, deadline);
+    if (embed.description === last.embed.description) return;
     try {
         const channel = await channelOf(lobby);
-        const deliver = async data => {
-            const edited = id && await taps.edit(id, data);
-            if (edited) return edited;
-            metrics.count("requests");
-            return traffic.run(()=>id ? channel.messages.edit(id,data) : channel.send(data), LIVE);
+        const sent = await dispatchLive(channel, id, () => {
+            if (!current() || cache.visible !== last) return null;
+            return { embeds: [embed], allowedMentions: {parse: []} };
+        }, "clock", current);
+        if (sent) last.embed = embed;
+    } catch (error) { report("correct a deadline", error); }
+}
+
+// Reuse the existing file when the timer or a pick indicator changes.
+// The next scored ball replaces it instead of accumulating attachments.
+async function liveCard(lobby, id, payload, cache, fallback, clock, valid) {
+    try {
+        const channel = await channelOf(lobby);
+        const deliver = async body => {
+            const source = body.embeds?.[0];
+            const embed = source?.toJSON?.() ?? source;
+            const image = body.files?.[0]?.attachment ?? (body.attachments?.length ? cache.strip?.data : null);
+            const controls = JSON.stringify([body.content, body.components]);
+            const last = cache.visible;
+            if (id && !clock && last?.id === id && last.image === image && last.controls === controls &&
+                JSON.stringify(last.embed) === JSON.stringify(embed)) {
+                metrics.count("liveDuplicate");
+                return {id};
+            }
+            let displayed = embed;
+            const message = await dispatchLive(channel, id, () => {
+                if (valid && !valid())return null;
+                if (!clock || !embed?.description) return body;
+                clock.estimate = Date.now() + clock.ms;
+                displayed = stamp(embed, clock.estimate);
+                return { ...body, embeds: [displayed] };
+            }, "live",valid);
+            if(!message && valid && !valid())return {id, superseded:true};
+            const file = message?.attachments?.find?.(a => a.name === body.files?.[0]?.name);
+            if (file?.url && displayed?.image) displayed = {...displayed, image: {url: file.url}};
+            if (message) cache.visible = {id:message.id, image, controls, embed:displayed};
+            return message;
         };
         const data = payload.files?.[0]?.attachment;
         if (!data) return await deliver(payload);
@@ -74,6 +156,7 @@ async function liveCard(lobby, id, payload, cache, fallback) {
         }
         try {
             const message = await upload({ ...payload, attachments:[] },deliver);
+            if(message?.superseded)return message;
             const file = message.attachments?.find?.(a => a.name === payload.files[0].name);
             cache.strip = file?.url ? { messageId:message.id, data, id:file.id, url:file.url } : null;
             return message;
@@ -84,12 +167,27 @@ async function liveCard(lobby, id, payload, cache, fallback) {
     } catch (error) { return report(id ? "edit a message" : "send a message",error); }
 }
 
-async function remove(lobby, id, defer=false) {
-    if (!id) return;
+const removals=new Map();
+function remove(lobby,id,defer=false){
+    if(!id)return Promise.resolve();
+    if(!removals.has(id)){
+        const job=deleteCard(lobby,id,defer).finally(()=>removals.delete(id));
+        removals.set(id,job);
+    }
+    return removals.get(id);
+}
+async function deleteCard(lobby,id,defer){
     if (await taps.remove(id)) return;
     if (defer) await traffic.deferCleanup();
-    metrics.count("requests");
-    try { const channel=await channelOf(lobby); await traffic.run(()=>channel.messages.delete(id),BROWSE); }
+    try {
+        const channel=await channelOf(lobby);
+        if(taps.has(id) && await taps.remove(id))return;
+        await traffic.run(async()=>{
+            if(taps.has(id) && await taps.remove(id))return;
+            metrics.count("requests");
+            return channel.messages.delete(id);
+        },BROWSE);
+    }
     catch (error) { report("delete a message", error); }
 }
 
@@ -108,4 +206,4 @@ function sendCommand(channel,payload){
     return upload(payload,data=>traffic.run(()=>channel.send(data),priorityOf(data)));
 }
 
-module.exports = { sendCommand, keepOver, status, busy, canAttach, upload, setClient, getClient, post, edit, liveCard, remove };
+module.exports = { sendCommand, keepOver, status, busy, canAttach, upload, setClient, getClient, post, postWhen, edit, liveCard, correctClock, remove };

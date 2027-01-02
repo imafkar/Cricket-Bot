@@ -12,8 +12,11 @@ test("public Scout only shows resolved picks in the current channel and innings"
     assert.match(w.channel.last().content,/live match/);
     await w.say("1","-c");
     const l=w.lobby();
-    t.after(()=>{setup.close(l);db.close();});
+    t.after(async()=>{await setup.close(l);db.close();});
     for(let id=2;id<=8;id++)await w.say(String(id),"-j");
+    // Drain the join redraws before inserting a synthetic match. Otherwise a
+    // queued lobby repost can become the last message during Scout assertions.
+    await setup.refresh(l);
     l.overs=5;
     const m=l.match=engine.createMatch(l,"A").match;
     const {striker,bowler}=engine.cur(m);

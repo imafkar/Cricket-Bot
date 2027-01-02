@@ -17,10 +17,11 @@ const metrics={
 };
 function entries(guild,key){
     const def=metrics[key];
-    if(!def.rank)return db.leaderboard(guild,key);
-    return db.ratings(guild).filter(p=>p[def.rank])
+    if(!def.rank)return db.leaderboardNames(db.leaderboard(guild,key));
+    const ranked=db.ratings(guild).filter(p=>p[def.rank])
         .sort((a,b)=>a[def.rank]-b[def.rank]).slice(0,10)
-        .map(p=>({name:p.name,matches:key==="field"?p.fieldGames:p.games,rank:p[def.rank],score:p[def.score]}));
+        .map(p=>({userId:p.uid,name:p.name,matches:key==="field"?p.fieldGames:p.games,rank:p[def.rank],score:p[def.score]}));
+    return db.leaderboardNames(ranked);
 }
 function display(key,results){
     const def=metrics[key],section=Object.values(groups).find(g=>g.keys.includes(key)).label;

@@ -71,6 +71,45 @@ function webhooks(t, w) {
 }
 const tap = id => taps.remember({ token: "t" + id, applicationId: "1", message: { id }, client: { options: Options.createDefault() } }, Promise.resolve());
 
+test("a pending or rejected acknowledgement keeps the prior token for this message only",async t=>{
+    const sent=[];
+    t.mock.method(taps.rest,"patch",async route=>{sent.push(route);return {id:"same"};});
+    tap("same");
+    await Promise.resolve();
+    let reject;
+    const pending=new Promise((_,fail)=>{reject=fail;});
+    taps.remember({token:"pending",message:{id:"same"}},pending);
+    await taps.edit("same",{content:"ready"},true);
+    reject(Error("late acknowledgement"));
+    await pending.catch(()=>{});
+    await taps.edit("same",{content:"still ready"});
+    assert.equal(await taps.edit("different",{content:"other"}),null);
+    taps.forget("same");
+    assert.equal(sent.length,2);
+    assert.ok(sent.every(route=>route.includes("/tsame/")));
+});
+
+test("coincident cleanup shares a delete and picks up an intervening tap",async t=>{
+    const w=world(),calls=webhooks(t,w), lobby={channelId:w.channel.id};
+    const m=await w.channel.send({content:"old"});
+    const first=discord.remove(lobby,m.id,true);
+    const second=discord.remove(lobby,m.id);
+    tap(m.id);
+    await Promise.all([first,second]);
+    assert.deepEqual(calls,["delete"]);
+    assert.equal(w.channel.live.size,0);
+});
+
+test("an obsolete queued edit cannot change the cached attachment or consume a send",async t=>{
+    const w=world(),lobby={channelId:w.channel.id},cache={strip:{messageId:"before"}};
+    const send=t.mock.method(w.channel.messages,"edit");
+    const result=await discord.liveCard(lobby,"old",{embeds:[],files:[{name:"live.webp",attachment:Buffer.from("new")}]},
+        cache,()=>assert.fail(),undefined,()=>false);
+    assert.equal(result.superseded,true);
+    assert.equal(cache.strip.messageId,"before");
+    assert.equal(send.mock.callCount(),0);
+});
+
 test("a tapped card is deleted through its tap, with the normal route as backup", async t => {
     const w = world(), lobby = { channelId: w.channel.id }, calls = webhooks(t, w);
     const normalDelete = t.mock.method(w.channel.messages, "delete");
@@ -120,6 +159,43 @@ for (const busy of [false, true]) test(busy ? "a busy server posts the next card
     assert.deepEqual(cards[0].allowedMentions.users, [next]);
     assert.ok(calls.includes("delete"));
     assert.deepEqual(w.channel.problems, []);
+});
+
+for(const chat of [false,true])test(chat ? "chat keeps the recap after the conversation" :
+    "a quiet channel under load keeps the tapped over and moves the next prompt",async t=>{
+    const limit=config.QUIET_COUNTDOWN_AT;
+    config.QUIET_COUNTDOWN_AT=1;
+    t.after(()=>{config.QUIET_COUNTDOWN_AT=limit;});
+    const w=world();
+    for(let id=1;id<=8;id++)await w.say(String(id),id===1?"-c":"-j");
+    const l=w.lobby();
+    l.overs=2;
+    l.toss={winner:"A",decision:"BAT",stage:"DONE"};
+    await setup.begin(l);
+    while(l.match.choice){
+        const task=l.match.choice.tasks.find(x=>!x.done);
+        flow.choose(l,task.captain,task.kind,["auto"]);
+        await wait(5);
+    }
+    await until(()=>l.match.ball?.deadline && l.cardId);
+    await flow.showCard(l);
+    webhooks(t,w);
+    const id=l.cardId, inn=l.match.innings[0];
+    tap(id);
+    if(chat)flow.noteChatter(l);
+    for(let n=0;n<5;n++)require("../systems/engine").applyBall(l,l.match,{bat:2,bowl:3});
+    assert.ok(flow.submit(l,inn.bowler,3).ok);
+    assert.ok(flow.submit(l,inn.striker,2).ok);
+    await until(()=>l.cardId && l.cardId!==id);
+    const recap=chat?w.channel.all.find(m=>/End of over 1/.test(JSON.stringify(m.embeds))):w.channel.live.get(id);
+    assert.ok(recap);
+    if(chat){
+        assert.notEqual(recap.id,id);
+        assert.ok(w.channel.all.findIndex(m=>m.id===recap.id)<w.channel.all.findIndex(m=>m.id===l.cardId));
+    }
+    assert.deepEqual(recap.components??[],[]);
+    assert.match(JSON.stringify(recap.embeds),/End of over 1/);
+    assert.ok(w.channel.live.get(l.cardId).components.length);
 });
 
 test("-performance is sent privately, and only to the owner", async t => {

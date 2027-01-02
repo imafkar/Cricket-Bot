@@ -18,7 +18,7 @@ const PAGES = {
 3. Tap **Toss**. After the decision, tap **Start** and confirm
 
 **How a ball works**
-The batter and bowler each secretly tap a number on the match card. You have 30 seconds.
+The batter and bowler each secretly tap a number on the match card. You have 30 seconds from card delivery. Reminders show the deadline and ping players still choosing.
 • **Different numbers:** the batter scores their own number
 • **Same number:** a catch chance or a direct wicket, depending on role, score and repeats
 • **0** is a defensive shot. It uses the ball and scores nothing
@@ -101,7 +101,7 @@ The fielder can tap **History** to see the batter's last five catch picks this i
 **If someone misses**
 • Batter misses → out
 • Fielder misses → dropped, and they're skipped until they use \`-ready\`
-• Both miss → one retry. Miss again and the batter is out
+• Both miss → one retry. If both miss again, the batter is out. The bowler gets the wicket. No catch or drop is credited.
 • No fielder available → counts as a drop`
     },
     host: {
@@ -113,6 +113,7 @@ The fielder can tap **History** to see the batter's last five catch picks this i
 **To start** you need overs set, the toss done, and equal teams of 4–11. Only the host can confirm. Changing the roster means reviewing again.
 
 \`-c\` open a lobby · \`-c bots\` host an 11v11 bot match and watch
+\`-c 11\` open 11v11 with 20 overs · change overs in Settings or with \`-so 10\`
 \`-j\` \`-l\` \`-switch\`  join, leave, change side
 \`-so 5\` overs, 1 to 20
 \`-fill\` or \`-fill 6\`  even the teams with bots
@@ -331,10 +332,24 @@ Options: overall, bat, bowl, field, alr.
 
 See your own place with **-stats → Server rankings**.`
     },
+    theme: {
+        label:"Graphics themes", emoji:"🎨", hint:"Preview all five designs",
+        text:`**01 Premier · 02 International · 03 Midnight Gold**
+**04 Elite · 05 MW Signature** (default)
+
+**Everyone** · \`-themes\` shows all five designs together. Use \`-theme preview 3\` for one sample or \`-theme preview\` for a private preview menu.
+
+**Bot owners only**
+• \`-theme 2\`, \`-theme random\` or \`-theme reset\` changes an open lobby. Quick games and started matches are locked.
+• \`-theme server 4\` sets future games. \`-theme server reset\` restores 05.
+• \`-theme me 1\` sets personal cards. \`-theme me reset\` restores inherited styles.
+
+Graphics only. The choice never changes roles, scoring or rankings.`
+    },
     commands: {
         label: "All commands", emoji: "📜", hint: "Every command in one place",
         text: `**Start** · \`-c\` \`-quick\` \`-duel\` \`-sprint\` \`-chase\` \`-cup\` \`-rematch\`
-**Lobby** · \`-j\` \`-l\` \`-switch\` \`-pl\` \`-so\` \`-fill\` \`-ab\` \`-diff\` \`-shuffle\` \`-swap\` \`-kick\` \`-a\` \`-cc\` \`-ch\` \`-ctn\` \`-abb\` \`-dm\` \`-hltma\` \`-toss\` \`-start\` \`-yeet\`
+**Lobby** · \`-themes\` \`-theme\` \`-j\` \`-l\` \`-switch\` \`-pl\` \`-so\` \`-fill\` \`-ab\` \`-diff\` \`-shuffle\` \`-swap\` \`-kick\` \`-a\` \`-cc\` \`-ch\` \`-ctn\` \`-abb\` \`-dm\` \`-hltma\` \`-toss\` \`-start\` \`-yeet\`
 **Match** · \`-live\` \`-sb\` \`-analysis\` \`-raw\` \`-auto\` \`-ready\` \`-ff\`
 **Captain** · \`-order\` \`-rotation\` \`-next\` \`-pass\` \`-vc\` \`-acting\` \`-sub\` \`-break\`
 **Stats** · \`-stats\` \`-scout\` \`-lb\` \`-season\` \`-h2h\` \`-records\` \`-history\`
@@ -379,6 +394,7 @@ const TOPICS = {
     protection: "spam antispam repeat repeats",
     shots: "zero defence defense hattrick hattricks limits",
     catches: "catch drop drops keeper fielding",
+    theme: "theme themes graphics design",
     host: "lobby c create j join l leave switch so overs fill ab diff shuffle swap kick a cc ch ctn abb dm pl hltma start yeet settings",
     captain: "jersey role roles preferences toss t order rotation lineup lineups quota quotas bowling captaincy",
     scout: "scouting picks report opponent",

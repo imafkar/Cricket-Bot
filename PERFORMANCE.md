@@ -1,5 +1,125 @@
 # Performance
 
+## Three isolated rounds with 200 matches
+
+Each round ran 200 simultaneous 11v11 matches across all five designs, then a separate 200-match heavy scenario. The pre-change code ran first from a frozen copy. Each job used a fresh process with real rendering workers, temporary SQLite storage, 80 ms simulated transport, a 42/s ordinary scheduler and a 50/s mock ordinary request limit. No other benchmark or test suite ran concurrently. See [reproduction steps](TESTING.md#repeating-the-200-match-comparison).
+
+### Normal play and synchronized forfeits
+
+The 25-second sample follows launch and an eight-second warm-up. The harness then stops making picks and forces all games to close. The seeds control synthetic input streams per channel. Scheduling, game randomness and which turns fit into the sample can vary. Ordinary rates count sends, edits and deletes. They exclude interaction calls and avatar fetches. Tap edits count live board updates through interaction webhooks.
+
+| Run | Balls | Ordinary/s | Per ball | Send / edit / delete | Tap edits | Clock edits on budget | Recaps reused | Mbps | CPU % of one core | Loop p99 ms | RSS MiB | Median / last result s | Cleanup s |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| before 101 | 598 | 40.9 | 1.71 | 537 / 451 / 35 | 1066 | 36 | 0 | 20.5 | 47 | 25.6 | 399 | 7.06 / 9.39 | 12.83 |
+| before 202 | 684 | 29.1 | 1.06 | 638 / 90 / 0 | 2938 | 52 | 0 | 23.7 | 59 | 26.8 | 381 | 6.96 / 9.28 | 11.85 |
+| before 303 | 693 | 39 | 1.41 | 673 / 284 / 19 | 1891 | 100 | 0 | 25 | 56 | 27.3 | 385 | 6.94 / 9.26 | 11.97 |
+| after 101 | 661 | 26.9 | 1.02 | 643 / 25 / 4 | 2881 | 16 | 28 | 25.7 | 59 | 25.7 | 388 | 7.21 / 9.52 | 12.00 |
+| after 202 | 685 | 25 | 0.91 | 600 / 24 / 1 | 3026 | 24 | 35 | 25.1 | 57 | 26.1 | 437 | 6.87 / 9.19 | 11.85 |
+| after 303 | 688 | 24 | 0.87 | 575 / 24 / 0 | 3100 | 24 | 26 | 23.9 | 56 | 27.2 | 406 | 6.86 / 9.17 | 11.71 |
+
+Across the three runs, median ordinary traffic moved from 39 to 25 requests/s and from 1.41 to 0.91 per ball. Median CPU went from 56% to 57% of one core, upload from 23.7 to 25.1 Mbps and peak play RSS from 385 to 406 MiB. The median last result moved from 9.28 to 9.19 seconds. Lower ordinary traffic can coincide with more interaction edits and uploads.
+
+### Heavy last-ball bursts
+
+Each phase adds 100 profile and 100 leaderboard requests. The first ends the innings with a wicket, the second ends the chase. These scripted inputs bypass tap tokens. Times in seconds start again for each phase. All work includes browsing and tracked cleanup. Queue p95 is the scheduler's rolling sample in milliseconds.
+
+| Run | Innings median / p95 / last | All work | Result median / p95 / last | All work | Queue p95 ms |
+|---|---|---:|---|---:|---:|
+| before 101 | 12.98 / 18.04 / 18.58 | 21.29 | 11.65 / 14.39 / 15.01 | 19.51 | 6981 |
+| before 202 | 12.84 / 17.82 / 18.32 | 20.97 | 11.96 / 15.31 / 19.53 | 19.97 | 7361 |
+| before 303 | 12.64 / 17.69 / 18.23 | 20.82 | 12.12 / 15.50 / 19.69 | 20.09 | 7547 |
+| after 101 | 12.14 / 16.71 / 17.33 | 20.76 | 13.22 / 15.82 / 16.14 | 21.99 | 6187 |
+| after 202 | 12.06 / 16.64 / 17.16 | 20.68 | 10.76 / 13.35 / 13.66 | 19.55 | 6006 |
+| after 303 | 12.09 / 17.14 / 17.92 | 21.54 | 10.74 / 13.32 / 13.58 | 19.49 | 6048 |
+
+The median last innings panel moved from 18.32 to 17.33 s. The median last result moved from 19.53 to 13.66 s. Median completion of the entire final phase moved from 19.97 to 19.55 s. The renderer gives closing jobs more turns, so some browsing requests can take longer. These local samples cannot establish production delivery times.
+
+Across equal 75-second samples, ordinary requests fell from 2,727 to 1,896 (30.5% fewer) over 1,975 and 2,034 deliveries respectively. Ordinary edits fell from 825 to 73. Live webhook edits rose from 5,895 to 9,007. These figures measure relief on the ordinary request budget, not a reduction in total network activity. All three optimized samples used more than 55% of one core and more than 380 MiB of process RSS. The nine-second last-result target was missed in all three normal runs. One of three optimized heavy finishes exceeded 15 seconds.
+
+All six normal runs closed 200 games with 800 expected images each, no text fallback and no leftover live images. The three optimized samples reused 89 live messages as permanent over recaps including the shutdown interval. All six heavy runs checked permanent card order per channel and delivered 200 wickets, 400 overs, 400 batting cards, 400 bowling cards, 200 results, 200 awards and 400 browsing responses per run. No heavy run reported a fallback or transport issue. All 165 automated tests passed without skips. All 40 themed fixtures and eight additional combinations of width, team color and cached design matched the pre-change encoded bytes on first and repeat renders in both lossless WebP and PNG.
+
+## Earlier five-theme comparison at 200 simultaneous matches
+
+The before run used the working tree immediately before the theme changes. The after run distributed 200 simulated 11v11 games evenly across the five themes, 40 each. Both used real canvas workers, lossless WebP, temporary SQLite storage and simulated Discord transport. The load jobs ran sequentially without the test suite. The benchmark bypasses production Discord and cannot guarantee a real server's throughput. Single runs include different player choices, response timing and interaction-token availability.
+
+Run `node tests/performance.js 200 25 --matches --limited --themes` and then `node tests/performance.js 200 --matches --burst --mixed --limited --themes`. The earlier renderer used the same commands without `--themes`.
+
+| 25 seconds after warm-up, then forced closes | Before | Five themes |
+|---|---:|---:|
+| Deliveries | 672 | 636 |
+| Ordinary requests / second | 31.7 | 40.6 |
+| Ordinary requests / delivery | 1.18 | 1.59 |
+| Sends / edits / deletes | 655 / 134 / 4 | 561 / 425 / 28 |
+| Live edits via interactions | 2,518 | 1,220 |
+| Upload Mbps | 29.0 | 21.3 |
+| CPU as % of one core | 67 | 54 |
+| Peak play RSS MiB | 358 | 372 |
+| Event loop p99 ms | 32.2 | 27.3 |
+| Median / last result s | 7.87 / 10.18 | 6.94 / 9.27 |
+| Including cleanup s | 13.03 | 12.42 |
+| Closing images | 800/800 | 800/800 |
+| Fallbacks / stale boards | 0 / 0 | 0 / 0 |
+
+Ordinary live edits rose from 62 to 387 while fewer edits used interaction tokens. There are no per-ball theme lookups or extra theme messages. The measurements do not isolate a cause for the change. At 40.6/s the ordinary scheduler has little spare capacity against its 42/s budget. The earlier isolated 40.9/s observation below also illustrates variability. Eight in-flight live sends overlapped closure in the new run and all were cleaned up.
+
+| Heavy burst, 200 browsing requests per phase | Before | Five themes |
+|---|---:|---:|
+| Last innings break s | 18.29 | 18.78 |
+| Median result s | 16.03 | 11.75 |
+| p95 result s | 22.88 | 14.53 |
+| Last result s | 23.14 | 15.06 |
+| Result phase including browsing s | 23.52 | 19.63 |
+| Scheduler wait p95 / p99 s | 0.30 / 5.23 | 6.97 / 7.06 |
+
+Both bursts delivered all 200 wickets, 400 over recaps, 400 batting cards, 400 bowling cards, 200 results and 200 awards. No fallback or logged issue. The result time improved, but the scheduler wait tail and innings break got longer.
+
+### Individual rendering costs
+
+Run `node tests/theme-benchmark.js` for the five current styles. The comparison used the previous render module on identical seeded match data. Times are median milliseconds for 15 uncached local draws per cell after one warm-up, including encoding. The live sample is a chase. The wicket uses a sample avatar and the award uses a bot trophy.
+
+| Design | Lobby | Live | Over | Wicket | Batting | Bowling | Result | Award |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Previous | 19.74 | 10.30 | 9.13 | 6.04 | 31.79 | 23.68 | 28.19 | 16.12 |
+| Premier | 19.24 | 10.31 | 9.22 | 8.55 | 24.78 | 18.63 | 20.47 | 17.80 |
+| International | 15.65 | 7.60 | 6.64 | 6.43 | 22.64 | 16.81 | 16.48 | 13.04 |
+| Midnight Gold | 20.40 | 11.70 | 10.68 | 10.13 | 26.36 | 19.24 | 23.17 | 21.23 |
+| Elite | 15.88 | 7.42 | 6.37 | 5.89 | 22.48 | 16.17 | 16.22 | 14.03 |
+| MW Signature | 19.88 | 11.44 | 10.53 | 9.00 | 25.15 | 18.59 | 22.38 | 21.15 |
+
+The original 5% overhead target was not met on every card. The default live example took 1.14 ms longer and its result took 5.81 ms less. Elite had the lowest live cost here. Keep the 200-slot cap and monitor ordinary request waits in production.
+
+## Isolated comparison with 200 simultaneous matches
+
+The baseline includes the timer, reminder and mutual AFK fixes. Both runs used `node tests/performance.js 200 25 --matches --limited` on this host, without other test workloads. Each used real rendering, simulated 11v11 players, 80 ms transport delay, the bot's 42/s scheduler and a simulated 50/s ordinary request limit. Both measured 25 seconds of play after warm-up, followed by forced simultaneous closure. Picks and response delays vary between runs. These are single-run observations, not guaranteed throughput or live Discord delivery times.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Ordinary requests per second | 41.8 | 40.9 |
+| Ordinary requests per ball | 1.77 | 1.65 |
+| Deliveries in 25 seconds | 592 | 621 |
+| Sends / edits / deletes | 503 / 507 / 35 | 570 / 427 / 25 |
+| Ordinary requests total | 1,045 | 1,022 |
+| Interaction edits | 974 | 1,091 |
+| Median result | 7.38 s | 6.78 s |
+| Last result | 9.70 s | 9.10 s |
+| Including cleanup | 13.19 s | 12.67 s |
+| Closing images | 800/800 | 800/800 |
+| Text fallbacks / stale live images | 0 / 0 | 0 / 0 |
+
+The new run recorded 118 potential clock corrections, 45 ordinary clock edits and 18 interaction clock edits. Other work merged or superseded corrections, and the measurement window may cut through pending edits. The unchanged-card filter skipped zero edits in this sample. Most ordinary requests were live sends (456) and regular live edits (382). Even removing the 45 ordinary clock edits would leave about 39 requests/s at the same pace. The 30–35/s and 1.2–1.4 requests/ball targets remain unmet.
+
+The prior overlapping test recorded 41.6/s, 1.82 requests/ball and 571 balls. Use the isolated baseline above for comparison.
+
+The separate isolated mixed burst with 200 browsing requests per phase delivered all 200 results and awards. Median result was 11.55 s, p95 14.29 s and last 14.81 s (previous isolated run 11.44, 14.19 and 14.94 s). Last innings break was 18.15 s versus 17.71 s previously. All result-phase cards completed in 19.38 s. No fallback or reported issues. Differences at this scale can reflect run-to-run variation.
+
+## Live board request handling
+
+The bot stamps new delivery, catch and captain prompts after rendering and scheduling, just before sending them. Each decision still receives its full window from successful delivery. If the displayed second differs from the confirmed deadline, the bot allows up to 350 ms for another card update to include the correction. No pick or scoring step waits for this interval.
+
+Corrections that remain necessary edit just the embed. They retain the original image, controls and message, with mentions disabled. The bot checks for an eligible interaction token before using the ordinary edit route and again if a tap arrived while queued. Superseded corrections are discarded. For routine updates the bot compares the content, components, embed and image identity with the last successful delivery. New prompts that require a ping and deliberate reposts still send a new message.
+
+Reminders retain their dispatch-time checks and relative deadline. An already dispatched notification can still arrive while a player locks in. The bot then corrects or removes the message. The mutual AFK dismissal continues to give the wicket to the bowler without fielding credit.
+
 ## Role preferences and catch highlights across 200 matches
 
 These short runs used simulated Discord channels and real card rendering. Times are local measurements. No live Discord service or mobile client was involved.
@@ -119,9 +239,15 @@ The cap applies per process. Slot checks and state changes occur before awaiting
 
 Ordinary channel posts, edits, deletes, command responses using the shared send helper and turn DMs share a rolling window. Live messages have priority. Every fifth dispatch takes the oldest waiting job. Tap acknowledgements and interaction webhook edits bypass this queue. A stale DM prompt is skipped when its turn has passed. Other client traffic such as reactions, user lookups and permission notices still goes through discord.js. The main client has its own guard and Discord route limits still apply. The queue measures jobs started, which can differ from HTTP requests.
 
+A pending interaction can reuse the last acknowledged token for the same message. Failed acknowledgements leave that confirmed token available. Replaceable edits are checked again after waiting for upload capacity, a tap acknowledgement or an ordinary message slot. New notifications and timed opening cards retain their delivery path. Concurrent deletions of the same message share a single job, which checks for a late tap before ordinary deletion.
+
+Countdown scheduling checks for a newly registered tap before choosing the delivery route. With at least 100 active games, a clock correction due to less than one second of transport delay may wait up to 2.5 seconds for a normal update to carry it. Other corrections wait at most 350 ms before queueing. Both waits are capped at a tenth of the pick window. The actual pick timer still starts on delivery.
+
+The renderer caches only four fixed opaque background regions per worker for the curved live bands of themes 03 and 05. The maximum pixel storage is about 2.15 MiB per worker. Scores, names and badges are drawn afterwards.
+
 ## Handling simultaneous finishes
 
-Once 12 innings endings overlap, compatible full-image panels can share a Discord post. The last over can also reuse an eligible tapped live card when it is the only highlight. Wickets, milestones and AFK warnings keep their order. Incompatible cards and rejected grouped uploads use separate sends. The chart on grouped cards opens privately so it cannot overwrite a result. Rendering of the result image starts as soon as the final figures exist. Delivery waits for the database commit.
+Once 12 innings endings overlap, compatible full-image panels can share a Discord post. A standalone last over can reuse a tapped live card during a rush or when no chat intervened. At 100 or more active games a mid-innings over can also reuse a tapped card in a quiet channel. A failed conversion falls back to posting the recap. The next prompt gets its own message. Wickets, milestones and AFK warnings keep their order. Incompatible cards and rejected grouped uploads use separate sends. The chart on grouped cards opens privately so it cannot overwrite a result. Rendering of the result image starts as soon as the final figures exist. Delivery waits for the database commit.
 
 Non-webhook cleanup of retired messages can wait until the rush subsides or ten seconds elapse before entering the ordinary queue. Some old messages may remain visible during that wait. When only background requests are waiting during a rush, the scheduler leaves roughly one quarter of the rolling budget available for interactive work. It never raises the configured maximum. The background cap does not apply to interaction acknowledgements.
 
@@ -147,6 +273,6 @@ The owner can use **-performance**. It warns when image workers are down, schedu
 
 Use **Details** for p95 and p99 over the latest 100 observations per operation. Queue times measure waiting before service. Database times cover instrumented synchronous entry points. REST responses across both clients include interactions and are separate from the scheduled message rate. The five recent issue labels contain no payloads. Refresh updates the current view. Restarting clears diagnostics and caches.
 
-Both render and upload queues prioritize live cards, wicket and over cards, closing cards, requested scorecards, then browsing. Every fifth queued dispatch serves the oldest waiting request across classes. The renderer switches to every tenth while at least CLOSING_BURST final renders are queued. Identical reusable cards share a render, keyed by method and inputs including avatar data. Live and lobby caches follow the owning objects. Text is used if workers are unavailable or a queue reaches its safety limit. In-flight uploads continue to completion.
+Both render and upload queues prioritize live cards, wicket and over cards, closing cards, requested scorecards, then browsing. Every fifth queued dispatch serves the oldest waiting request across classes. The renderer switches to every sixteenth while at least CLOSING_BURST final renders are queued. Identical reusable cards share a render, keyed by method and inputs including avatar data. Live and lobby caches follow the owning objects. Text is used if workers are unavailable or a queue reaches its safety limit. In-flight uploads continue to completion.
 
 Run the commands in [TESTING.md](TESTING.md) to repeat these checks. Confirm mobile display, interaction delivery, permission failures and actual rate limits on a private Discord server before rollout.

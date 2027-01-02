@@ -5,6 +5,9 @@ const path = require("node:path");
 const insights = require("./insights");
 /** One row per match, one per human per match, plus saved games, cups and rematch data. */
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS leaderboard_usernames (
+    user_id TEXT PRIMARY KEY, username TEXT
+);
 CREATE TABLE IF NOT EXISTS matches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, played_at INTEGER NOT NULL,
@@ -111,7 +114,8 @@ function open(file = path.join(__dirname, "cricketbot.db")) {
         db = new Database(file);
         db.exec("PRAGMA journal_mode = WAL;");
         migrate();
-        db.exec(`CREATE TABLE IF NOT EXISTS role_preferences (guild TEXT, player TEXT, first TEXT NOT NULL, second TEXT, PRIMARY KEY(guild,player));
+        db.exec(`CREATE TABLE IF NOT EXISTS display_themes (guild TEXT NOT NULL, owner TEXT NOT NULL, theme INTEGER NOT NULL CHECK(theme BETWEEN 1 AND 5), PRIMARY KEY(guild,owner));
+        CREATE TABLE IF NOT EXISTS role_preferences (guild TEXT, player TEXT, first TEXT NOT NULL, second TEXT, PRIMARY KEY(guild,player));
         CREATE TABLE IF NOT EXISTS afk_events (
           guild TEXT, player TEXT, game TEXT, at INTEGER,
           PRIMARY KEY(guild,player,game))`);
@@ -126,6 +130,24 @@ function open(file = path.join(__dirname, "cricketbot.db")) {
 }
 
 const available = () => Boolean(db);
+
+// Discord usernames are account-wide. A null row marks an unavailable account.
+function missingUsernames() {
+    return db.prepare(`SELECT user_id FROM player_matches WHERE ranked=1
+        EXCEPT SELECT user_id FROM leaderboard_usernames`).pluck().all();
+}
+
+function backfillUsername(id, username) {
+    // A match may have supplied a newer username during the Discord lookup.
+    return db.prepare("INSERT OR IGNORE INTO leaderboard_usernames VALUES (?,?)")
+        .run(id,username).changes;
+}
+
+function leaderboardNames(rows) {
+    if (!rows.length || !db) return rows;
+    const lookup=db.prepare("SELECT username FROM leaderboard_usernames WHERE user_id=?").pluck();
+    return rows.map(row=>({...row,name:lookup.get(row.userId) || row.name}));
+}
 
 /** Saves a finished match, its player rows and detail stats in one transaction. */
 function recordMatch({ lobby, summary, winner, result, ranked, potmId, rows }) {
@@ -143,8 +165,12 @@ function recordMatch({ lobby, summary, winner, result, ranked, potmId, rows }) {
             (match_id,user_id,fast50,fast100,keeper_catches,hat_tricks,t20,pressure_balls,pressure_runs,
              pressure_bowled,pressure_cost,pressure_wickets,set_wickets) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
         const saveInsights=insights.insights(db);
+        const saveName=db.prepare(`INSERT INTO leaderboard_usernames VALUES (?,?)
+            ON CONFLICT(user_id) DO UPDATE SET username=excluded.username
+            WHERE leaderboard_usernames.username IS NOT excluded.username`);
         for (const row of rows) {
             insert.run({matchId:lastInsertRowid,guildId:lobby.guildId,...row});
+            if (row.username) saveName.run(row.userId,row.username);
             saveInsights(lastInsertRowid,row.userId,summary,lobby.match?.histories);
             const stats=(summary.innings||[]).map(i=>i.stats?.[row.userId]).filter(Boolean);
             if(!stats.length)continue;
@@ -338,6 +364,15 @@ function savePreference(guild,player,first,second=null) {
 }
 
 module.exports = {
+    displayTheme(guild,owner="server") {
+        if(guild && db)return db.prepare("SELECT theme FROM display_themes WHERE guild=? AND owner=?").get(guild,owner)?.theme;
+    },
+    saveTheme(guild,owner,theme) {
+        if(!db || !guild)throw Error("Storage unavailable");
+        if(theme===null)return db.prepare("DELETE FROM display_themes WHERE guild=? AND owner=?").run(guild,owner);
+        db.prepare("INSERT OR REPLACE INTO display_themes VALUES(?,?,?)").run(guild,owner,theme);
+    },
+    missingUsernames, backfillUsername, leaderboardNames,
     rolePreference, savePreference,
     careerEntry,seasonEntry,profilePage,profileRanks,logAbsence,cooldown,
     LEADERBOARDS, open, close, backup, ratings, headToHead, commitGame, loadFinished, cup, available, recordMatch, setResult, career, leaderboard, history, getMatch,

@@ -1,5 +1,41 @@
 # Multiplayer reliability audit
 
+## Live request optimisation rerun
+
+The full suite passed 156/156 after the Scout test was made to wait for queued lobby updates before inserting its synthetic match. The new tests cover dispatch timestamps, attachment-preserving interaction edits, expired or superseded edits and duplicate suppression. The 200-match human flow test verified all three fixes. The separate buried-control observation remains open.
+
+- 10,000 engine matches (423,040 deliveries), 496,700 rule comparisons, 14 probes, 15 restart stages, 200 double-tapped tosses and 1,000 repeated games passed. No open lobbies remained in the cleanup check.
+- Four 18-second randomized runs with seed 23 and 12 concurrent games per mode completed 397 matches, 179 reloads, 46 substitutions and 711 injected failures. No cancellations or invariant failures were reported.
+- Standard and heavy 200-match runs were isolated from the tests and each other. See [performance comparison](PERFORMANCE.md) for request counts, timing and limitations.
+
+## Second engine audit — human 11v11 flow
+
+The original observations below describe the pre-fix run. Buried controls remain open. Three fixes apply to new turns.
+
+- Captain, batting, bowling and catch windows start on successful delivery. If the displayed second changes, the bot silently edits the card without starting another timer or pinging again. The first estimate can remain visible until that edit lands.
+- Reminders use a relative deadline. The scheduler checks the active turn and missing players again before dispatch. A lock during delivery triggers a silent correction or removal. Discord notifications already in flight cannot be recalled.
+- After a second mutual catch timeout the bowler keeps the wicket. The fielding timeline keeps the assignment as an AFK dismissal with neither a catch nor a drop. Prior saved results are unchanged.
+
+| Finding | Evidence | Recommended check after changes |
+| --- | --- | --- |
+| Buried controls | In systems/flow.js, noteChatter increments a counter but needs another card update. All 1,200 prompts remained buried after 22 chat events and 100 ms. A separate idle prompt stayed buried for three seconds. | Provide access while waiting. Budget and combine moves, preserve locks and timers and avoid repeat mentions. |
+| Deadline mismatch | With 1.25 s delivery, the captain deadline was 1.26 s early. The player card was 1.38 s early including timestamp rounding. displayChoice and openPhase build timestamps before sending but start timers after delivery. | Preserve the full response window. Compare the first visible card, edits and reminders against the timer under slow sends and retries. |
+| Stale reminders | A reminder delayed 1.2 s still named a player who had locked and said two seconds remained with 924 ms left. A visible reminder also kept the locked name while waiting for the opponent. | Recheck the phase, missing picks and time at dispatch. Update or retire stale reminders. |
+| Fielding credit | After two mutual catch timeouts, timeUp passes a caught result with the absent fielder ID to applyBall. The batter was out and the absent fielder got one catch. | Preserve the dismissal and assignee in history. Decide whether to exclude absent fielders from catch credit and derived awards. |
+
+### Verification after fixes
+
+All 154 regression tests and 14 targeted probes passed. The 200-match text audit repeated 1,200 deliveries and 200 sixth-ball catches. Delayed captain, ball and catch prompts matched their server deadlines after correction. Mutual timeout produced one wicket and zero catches. Queued, visible and in-flight reminders were checked separately.
+
+The separate 25-second simulated graphics run with 200 matches processed 571 deliveries and averaged 41.6 ordinary requests/s (previously 35.5). The correction can add an edit when delivery crosses a timestamp boundary. Tests overlapped other workloads, so the difference is indicative only. Forced closure delivered 800/800 images, with a 7.70 s median result, 10.00 s last result and no stale live images after cleanup.
+
+### Original audit coverage
+
+- 200 concurrent 20-over lobbies, 4,400 distinct human player IDs and 26,400 calls to the chat counter. Each played the first over and opened the second. All reached 14/1 with one catch, the original partner on strike and both captain prompts handled. Duplicate taps and stale batting inputs during catches did not add deliveries or picks.
+- 15 restart stages plus channel loss, inactivity and unavailable attack checks passed. Randomized runs completed 94 chaos, 100 restart and 104 fault matches with 152 checkpoint reloads, 710 injected faults, 58 substitutions and no reported invariant failures or cancellations. These used mixed sizes and scenarios.
+- All 152 regression tests passed. A separate rate-limited 200-match simulation with graphics played 658 deliveries in the 25-second measurement window. Forced closure delivered 800/800 images, median result 7.55 s and last result 9.87 s, with no fallback or remaining live images. Local runs overlapped.
+- These were scripted interactions. No actual Discord pings, viewport scrolling, gateway reconnects or mobile clients were exercised. Restart tests reload saved state. Inactivity represents missing inputs. See [reproduction instructions](TESTING.md).
+
 ## Role and catch follow-up
 
 - 151 tests passed, including the double-tap catch race, server-scoped role choices, a saved SQLite timeline and existing WebP pixel and PNG fallback tests. The race harness now waits for the prior highlight to finish before forcing a fresh turn.

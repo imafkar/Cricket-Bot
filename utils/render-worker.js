@@ -4,7 +4,7 @@ const render = require("./render");
 
 parentPort.on("message", async ({ method, args }) => {
     try {
-        if (method === "liveImage") args.push({}); // cache ownership stays with the main thread
+        // Live snapshots are cached by the main thread, so no innings object is needed here.
         if ((method === "potmImage" || method === "wicketImage") && args[1]) args[1] = Buffer.from(args[1]);
         const png = await render[method](...args);
         if (!png) return parentPort.postMessage(null);

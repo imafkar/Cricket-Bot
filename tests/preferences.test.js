@@ -99,6 +99,27 @@ test("resolved catches, no secret choices, saved timeline and pagination",async 
     assert.match(next.embeds[0].footer.text,/Page 2/);
 });
 
+test("mutual timeout preserves the assigned fielder without a catch or drop",async t=>{
+    const w=world();
+    await w.say("90","-c");
+    const l=w.lobby(); t.after(()=>setup.close(l));
+    store.fill(l,4);l.overs=5;
+    const m=l.match=engine.createMatch(l,"A").match,inn=engine.cur(m);
+    const id=l.teamB.find(p=>p.role==="wk").id;
+    const bowler=inn.bowler;
+    const event=engine.applyBall(l,m,{bat:2,bowl:2,catchResult:{caught:true,fielderId:id,miss:"both"}});
+    assert.equal(event.wicket.fielderId,null);
+    assert.equal(inn.stats[bowler].wickets,1);
+    assert.equal(inn.stats[id].catches,0);
+    assert.equal(inn.stats[id].drops,0);
+    assert.equal(event.chance.fielderId,id);
+    const panel=normal(views.scorecard(views.summarise(l),"field0-0","5",false));
+    check(panel);
+    assert.match(panel.embeds[0].description,/0 caught.*0 dropped.*1 AFK out/);
+    assert.match(panel.embeds[0].description,/Both AFK[\s\S]*OUT/);
+    engine.applyBall(l,m,{bat:2,bowl:2,catchResult:{caught:true,fielderId:id,miss:"batter"}});
+    assert.equal(inn.stats[id].catches,1);
+});
 test("priority follows claims across changes, team size, bots and rematches",async t=>{
     const w=world();
     for(const id of ["41","43","45"])await w.say(id,"-role alr bat");

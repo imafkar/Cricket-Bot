@@ -33,7 +33,8 @@ function readOvers(command, args) {
 const handlers = {
     async create({ message, user, args = [] }) {
         const botsOnly = args.length === 1 && args[0].toLowerCase() === "bots";
-        const result = await actions.create({ guildId: message.guild.id, channelId: message.channel.id, user, botsOnly });
+        const fullSide = args.length === 1 && args[0] === "11";
+        const result = await actions.create({ guildId: message.guild.id, channelId: message.channel.id, user, botsOnly, fullSide });
         if (result.error) await notice(message, result.error);
     },
 

@@ -26,6 +26,22 @@ async function tap(w,p,key,values,uid="1"){
     assert.ok(result.updated,JSON.stringify(result.replies));
     return result.updated;
 }
+test("11v11 shortcut opens with 20 overs and keeps settings editable",async t=>{
+    const w=world();
+    await w.say("1","-c 11");
+    const l=w.lobby();
+    t.after(async()=>{await setup.close(l);assert.deepEqual(w.channel.problems,[])});
+    assert.equal(l.teamSize,11);
+    assert.equal(l.overs,20);
+    assert.equal(l.teamA.length,1);
+    assert.equal(l.teamB.length,0);
+    await tap(w,await open(w,"settings"),"overs",["10"]);
+    assert.equal(l.overs,10);
+    assert.equal(l.teamSize,11);
+    await w.press("1","lb:fill");
+    assert.equal(l.teamA.length,11);
+    assert.equal(l.teamB.length,11);
+});
 test("early toss survives filling and the host reviews a fresh, balanced roster",async t=>{
     const {w,l}=await lobby(t);
     await w.press("1","lb:toss");

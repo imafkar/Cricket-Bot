@@ -3,7 +3,7 @@ const crypto = require("node:crypto");
 const config = require("../config");
 const db = require("../database/db");
 const { autoAssignRoles } = require("./roleManager");
-const { teamSizeError, allPlayers, findPlayer, teamOf, sideOf, other } = require("./players");
+const { teamSizeError, allPlayers, participants, findPlayer, teamOf, sideOf, other } = require("./players");
 
 const lobbies = new Map();   // channelId -> lobby being set up or played
 const finished = new Map();  // channelId -> last completed lobby, for rematches
@@ -11,6 +11,7 @@ const finished = new Map();  // channelId -> last completed lobby, for rematches
 function createLobby({ guildId, channelId, hostId }) {
     const lobby = {
         id: crypto.randomBytes(4).toString("hex"),
+        theme: db.displayTheme(guildId) || require("../utils/themes").DEFAULT,
         guildId, channelId, hostId, messageId: null, cardId: null,
         teamA: [], teamB: [], teamAName: "Team A", teamBName: "Team B",
         teamACode: null, teamBCode: null,
@@ -41,6 +42,13 @@ const canEnter = lobby => (isCurrent(lobby) && reserved(lobby)) || !full();
 
 // Older checkpoints may contain more active matches than today's limit.
 function registerSaved(lobby) {
+    // Older checkpoints kept server nicknames alongside Discord usernames.
+    for (const player of lobby.teamA && lobby.teamB ? participants(lobby) : []) {
+        if (!player.isBot && player.username) player.name = player.username;
+    }
+    for (const offer of Object.values(lobby.match?.offers || {})) {
+        if (offer?.to?.username) offer.to.name = offer.to.username;
+    }
     if ((reserved(lobby) || lobby.waitingForSlot) && full()) {
         lobby.waitingForSlot=true;
         if (lobby.match) {

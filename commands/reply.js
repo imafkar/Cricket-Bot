@@ -6,7 +6,7 @@ function userFrom(source) {
     const permissions = source.member?.permissions;
     return {
         id: account.id,
-        name: source.member?.displayName || account.globalName || account.username,
+        name: account.username,
         username: account.username,
         isAdmin: Boolean(source.guild?.ownerId === account.id || permissions?.has?.("Administrator")),
         avatar: account.displayAvatarURL?.({ size: 128, extension: "png", forceStatic: true }) || null

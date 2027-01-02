@@ -25,6 +25,7 @@ test('profile dropdown, scoped details, records, shared ranks and all leaderboar
     const w=world()
     await w.say('100','-stats')
     const initial=w.channel.last(),select=initial.components[1].components[0]
+    assert.equal(initial.embeds[0].author.name,'user100')
     assert.equal(select.options.length,Object.keys(topics).length)
     for(const value of Object.keys(topics)){
         const card=(await w.press('100',select.custom_id,{message:initial,values:[value]})).updated

@@ -1,4 +1,5 @@
 const traffic=require("./traffic");
+const metrics=require("../utils/metrics");
 // Runs a match in Discord: asks for numbers, waits, scores the ball, updates the card.
 const config = require("../config");
 const db = require("../database/db");
@@ -31,6 +32,8 @@ function clearTimers(lobby) {
     const r = rt(lobby);
     clearTimeout(r.timer);
     clearTimeout(r.reminder);
+    clearTimeout(r.correction);
+    r.correction = null;
     r.timer = r.reminder = r.phaseToken = null;
     if (r.nudgeId) { discord.remove(lobby, r.nudgeId); r.nudgeId = null; }
 }
@@ -91,7 +94,7 @@ function cardNotifications(match, previous) {
  * Card updates run one at a time, and an update that is already out of date is skipped.
  * hold = only edit the current card, and leave any new card and its ping for later.
  */
-function showCard(lobby, { fresh = false, hold = false } = {}) {
+function showCard(lobby, { fresh = false, hold = false, clock } = {}) {
     const r = rt(lobby), turn = ++r.draws;
     r.queue = r.queue.then(async () => {
         if (turn <= r.retiredThrough || !["LIVE", "PAUSED"].includes(lobby.match?.status) || !store.isCurrent(lobby)) return true;
@@ -101,9 +104,12 @@ function showCard(lobby, { fresh = false, hold = false } = {}) {
         const payload = await views.matchCard(lobby,discord.canAttach(lobby));
         if (turn <= r.retiredThrough || !store.isCurrent(lobby) || lobby.match !== match || !["LIVE","PAUSED"].includes(match.status)) return true;
         if (!fresh && turn !== r.draws && lobby.cardId) return true;
+        // Only replaceable edits may be skipped while waiting for an upload,
+        // an interaction ACK or a message slot. Never discard a new ping.
+        const valid = () => turn===r.draws && store.isCurrent(lobby) && lobby.match===match;
         const deliver = id => discord.liveCard(lobby, id, payload, r, () => ({
             ...views.matchCard(lobby,false), allowedMentions:payload.allowedMentions
-        }));
+        }), clock, id && !fresh && !clock ? valid : undefined);
         if (hold && lobby.cardId) {
             payload.allowedMentions = { parse: [] };
             return Boolean(await deliver(lobby.cardId));
@@ -112,7 +118,9 @@ function showCard(lobby, { fresh = false, hold = false } = {}) {
         const {current,users} = notifications(payload.content);
         payload.allowedMentions={parse:[],users};
         if (lobby.cardId && !fresh && !users.length && r.chatter < config.REPOST_AFTER_MESSAGES) {
-            if (await deliver(lobby.cardId)) {
+            const edited=await deliver(lobby.cardId);
+            if(edited?.superseded)return true;
+            if (edited) {
                 r.pinged = current;
                 return true;
             }
@@ -148,9 +156,10 @@ function retireCard(lobby, posts) {
         lobby.cardId = null;
         r.pinged.clear();
         r.strip=null;
+        r.visible=null;
         graphics.release(lobby);
         for(const inn of lobby.match.innings) graphics.release(inn);
-        if (posts?.length===1 && traffic.crowded() && taps.has(id) && await discord.keepOver(id,await posts[0])) {
+        if (posts?.length===1 && (traffic.crowded() || !r.chatter) && taps.has(id) && await discord.keepOver(id,await posts[0])) {
             posts.length=0;
         } else void discord.remove(lobby,id,true);
         return true;
@@ -187,17 +196,41 @@ async function askCaptains(lobby, wanted, { ms, fresh = false }) {
     return true;
 }
 
+// Set the real timeout only on delivery. A pick or newer board often carries
+// the corrected second before a separate embed edit is needed.
+function startWindow(lobby, turn, {ms, estimate}) {
+    const estimated = estimate ?? turn.deadline;
+    turn.deadline = Date.now() + ms;
+    if (relative(estimated) !== relative(turn.deadline)) {
+        store.save(lobby);
+        metrics.count("clockNeeded");
+        const r = rt(lobby), id = lobby.cardId, deadline = turn.deadline;
+        const current = () => live(lobby) && lobby.cardId === id && turn.deadline === deadline &&
+            (lobby.match.choice === turn || (lobby.match.ball === turn && !turn.locked)) && Date.now() < deadline;
+        // Under load, merge a one-second rounding correction with the first pick.
+        r.correction = setTimeout(() => {
+            r.correction = null;
+            const draw = r.draws;
+            r.queue = r.queue.then(() => discord.correctClock(lobby, id, r, deadline,
+                () => current() && draw === r.draws));
+        }, Math.min(store.playing()>=config.QUIET_COUNTDOWN_AT && turn.deadline-estimated<1000
+            ? 2500 : 350, Math.floor(ms / 10)));
+    }
+    return Math.max(0, turn.deadline - Date.now());
+}
+
 /** Shows the captain dropdowns and starts their timer once the card is visible. */
 async function displayChoice(lobby, choice, ms, fresh = true) {
     clearTimers(lobby);
     choice.ms = ms;
     choice.deadline = Date.now() + ms;
     store.save(lobby);
-    const shown = await showCard(lobby, { fresh });
+    const clock = {ms};
+    const shown = await showCard(lobby, { fresh, clock });
     if (!live(lobby) || lobby.match.choice !== choice) return;
     if (!shown) return retryCard(lobby, () => displayChoice(lobby, choice, ms));
     rt(lobby).failures = 0;
-    after(lobby, ms, () => closeChoice(lobby, choice, true));
+    after(lobby, startWindow(lobby, choice, clock), () => closeChoice(lobby, choice, true));
 }
 
 /** Ends a captain choice. On timeout a deputy gets one chance to choose before play carries on. */
@@ -309,12 +342,12 @@ async function openPhase(lobby, ball, { fresh, delay }) {
     ball.deadline = Date.now() + config.PICK_TIMEOUT_MS;
     const phase = ball.phase;
     store.save(lobby);
-    const visible = await showCard(lobby, { fresh });
+    const clock = {ms: config.PICK_TIMEOUT_MS};
+    const visible = await showCard(lobby, { fresh, clock });
     if (r.phaseToken !== token || !live(lobby) || lobby.match.ball !== ball || ball.phase !== phase || ball.locked) return;
     if (!visible) return cardFailed(lobby, ball);
     // The clock starts once the buttons are up, so a slow card never eats into anyone's turn.
-    const remaining = config.PICK_TIMEOUT_MS;
-    ball.deadline = Date.now() + remaining;
+    const remaining = startWindow(lobby, ball, clock);
     r.timer = setTimeout(() => guard(lobby, () => timeUp(lobby, ball)), remaining);
     const remindIn = remaining - (config.PICK_TIMEOUT_MS - config.REMINDER_MS);
     if (remindIn > 0 && remindIn < remaining) r.reminder = setTimeout(() => guard(lobby, () => nudge(lobby, ball)), remindIn);
@@ -363,9 +396,13 @@ async function tick(lobby, deadline, fresh = false) {
     // When busy, a tapped card counts down where it is, which is free. The next card is then
     // posted once, already open, instead of being posted for the countdown and edited to open.
     const busy = store.playing() >= config.QUIET_COUNTDOWN_AT;
+    // The second pick's ACK can be registered as soon as submit returns.
+    await Promise.resolve();
+    if(!active())return;
     const hold = busy && taps.has(lobby.cardId);
     // Keep the opening countdown update, skip cosmetic ticks when work backs up.
     const seconds=Math.ceil((deadline-Date.now())/1000);
+    if(seconds<=0)return nextBall(lobby,{fresh});
     const ok = await showCard(lobby,hold ? {hold} : {fresh});
     if (!active()) return;
     const left = deadline - Date.now();
@@ -437,7 +474,10 @@ function submit(lobby, userId, n) {
         ball.locked = true;
         clearTimers(lobby);
         guard(lobby, () => resolve(lobby, ball));
-    } else guard(lobby, () => showCard(lobby));
+    } else {
+        if (rt(lobby).nudgeId) updateReminder(lobby, ball, rt(lobby).nudgeId);
+        guard(lobby, () => showCard(lobby));
+    }
     return { ok: true };
 }
 
@@ -519,9 +559,26 @@ async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) 
         if (live(lobby)) await beginInnings(lobby, config.BOT_BALL_DELAY_MS * 2);
         return;
     }
+    // Only a standalone over can replace its own live card. Keep chat,
+    // wicket alerts, milestones and the new captain prompt in order.
+    if(!fresh && posts.length===1 && !rt(lobby).chatter && taps.has(lobby.cardId) &&
+        store.playing()>=config.QUIET_COUNTDOWN_AT){
+        const card=await posts[0];
+        if(card.files?.[0]?.name?.startsWith("over.")){
+            const r=rt(lobby), id=lobby.cardId;
+            const archive=r.queue.then(async()=>{
+                if(!live(lobby)||lobby.cardId!==id||r.chatter||!await discord.keepOver(id,card))return false;
+                lobby.cardId=null;
+                r.strip=r.visible=null;
+                return true;
+            });
+            r.queue=archive.catch(()=>false);
+            if(await r.queue)posts.length=0;
+        }
+    }
     for (const payload of posts) await announce(lobby, payload);
     if (!live(lobby)) return;
-    const move = fresh || posts.length > 0;
+    const move = fresh || posts.length > 0 || !lobby.cardId;
     if (wanted.length && await askCaptains(lobby, wanted, { ms: config.CHOICE_MS, fresh: move })) return;
     await betweenBalls(lobby, move);
 }
@@ -530,18 +587,35 @@ async function wrapUp(lobby, { posts, wanted = [], inningsEnd, fresh = false }) 
 // TIME LIMITS
 // ------------------------------------
 
+function reminderPayload(lobby, ball) {
+    const users = slotsOf(lobby, ball).filter(([slot]) => ball[slot] === null).map(([, id]) => id);
+    if (!users.length || Date.now() >= ball.deadline) return null;
+    return {
+        content: "⏰ " + users.map(id => "<@" + id + ">").join(" ") + " · Picks close " + relative(ball.deadline),
+        allowedMentions: { parse: [], users }
+    };
+}
+
+function updateReminder(lobby, ball, id) {
+    const payload = reminderPayload(lobby, ball);
+    if (payload) void discord.edit(lobby, id, {content: payload.content, allowedMentions: {parse: []}});
+}
+
 /** Pings whoever hasn't picked when time is nearly up. */
 async function nudge(lobby, ball) {
-    if (!live(lobby) || lobby.match.ball !== ball || ball.locked) return;
-    const late = slotsOf(lobby, ball).filter(([slot]) => ball[slot] === null).map(([, id]) => `<@${id}>`);
-    if (!late.length) return;
-    const seconds = Math.round((config.PICK_TIMEOUT_MS - config.REMINDER_MS) / 1000);
-    const phase = ball.phase;
-    const sent = await discord.post(lobby, { content: `⏰ ${late.join(" ")} ${seconds} seconds left to pick!` });
+    const r = rt(lobby), token = r.phaseToken;
+    const current = () => token && r.phaseToken === token && live(lobby) &&
+        lobby.match.ball === ball && !ball.locked && Date.now() < ball.deadline;
+    let payload;
+    const sent = await discord.postWhen(lobby, () => {
+        if (!current()) return null;
+        payload = reminderPayload(lobby, ball);
+        return payload;
+    });
     if (!sent) return;
-    // The ball may have finished while this was sending.
-    if (lobby.match?.ball === ball && !ball.locked && phase === ball.phase && live(lobby)) rt(lobby).nudgeId = sent.id;
-    else await discord.remove(lobby, sent.id);
+    if (!current()) return discord.remove(lobby, sent.id);
+    r.nudgeId = sent.id;
+    if (payload.content !== reminderPayload(lobby, ball)?.content) updateReminder(lobby, ball, sent.id);
 }
 
 /** The pick timer expired. Catches resolve by who answered; missed balls count as AFK. */
@@ -850,7 +924,7 @@ function record(lobby, summary) {
             const st = engine.totalsFor(match.innings, p.id);
             const batted = match.innings.some(i => i.batted.includes(p.id));
             return {
-                userId: p.id, name: p.name, outcome: winner === "T" ? "T" : winner === participantSide(lobby, p.id) ? "W" : "L",
+                userId: p.id, name: p.name, username: p.username, outcome: winner === "T" ? "T" : winner === participantSide(lobby, p.id) ? "W" : "L",
                 ranked: ranked && !p.autoUsed ? 1 : 0, potm: summary.potm?.id === p.id ? 1 : 0,
                 batted: batted ? 1 : 0, out: st.out ? 1 : 0, runs: st.runs, balls: st.balls, fours: st.fours, sixes: st.sixes,
                 wickets: st.wickets, ballsBowled: st.ballsBowled, runsConceded: st.runsConceded, maidens: st.maidens,

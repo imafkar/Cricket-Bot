@@ -6,7 +6,7 @@ Use **-help** in Discord. Choose a topic or open **-help protection**, **-help s
 
 ## Each delivery
 
-You have 30 seconds to pick privately on the card or by DM if enabled. Invalid selections show a private reminder of your range and limits. If multiple games need your DM, include the turn code. The shared number pad is visible to everyone. The bot checks your role, turn and limits before accepting any number.
+You have 30 seconds from card delivery to pick privately on the card or by DM if enabled. Captain decisions also start on delivery. The bot corrects the countdown silently after a slow send. Reminders show the same deadline and only target players still choosing at dispatch. Invalid selections show a private reminder of your range and limits. If multiple games need your DM, include the turn code. The shared number pad is visible to everyone. The bot checks your role, turn and limits before accepting any number.
 
 - Different numbers score the batter's pick. Zero is a defensive shot that uses a ball and scores nothing.
 - Matching positive numbers use the table below. Read the batter's score **before this delivery**. A direct wicket means bowled without a catch prompt.
@@ -50,7 +50,7 @@ When available the keeper gets a 50% chance of selection. Otherwise the bot draw
 
 Equal catch picks mean out. A keeper catch shows (wk). A bowler catching their own delivery gets a caught-and-bowled dismissal. A drop scores half the original shot rounded up, credited to the batter and charged to the bowler. A 1 or 2 gives 1, a 3 or 4 gives 2, a 5 or 6 gives 3.
 
-A missing batter loses the chance. A missing fielder drops it and leaves the catching pool until **-ready**. If both miss, they get one retry. If both miss again the batter is out. With no fielders available, a chance scores as a drop.
+A missing batter loses the chance and the responding fielder gets the catch. A missing fielder drops it and leaves the catching pool until **-ready**. If both miss, they get one retry. If both miss again the batter is out and the bowler gets the wicket. The assigned fielder stays in the timeline with no catch or drop. This timeout is excluded from the catch rate. With no fielders available, a chance scores as a drop.
 
 ## Captaincy and bowling
 

@@ -38,9 +38,9 @@ class MessageBudget {
         this.queue=new PriorityQueue();
         this.timer=null;
     }
-    run(send,priority=REQUEST) {
+    run(send,priority=REQUEST,valid) {
         return new Promise((resolve,reject)=>{
-            this.queue.push({send,resolve,reject},priority);
+            this.queue.push({send,resolve,reject,valid},priority);
             if(this.timer && this.starts.length<this.limit && priority<BROWSE){ clearTimeout(this.timer); this.timer=null; }
             this.drain();
         });
@@ -62,6 +62,9 @@ class MessageBudget {
                 return;
             }
             const job=this.queue.shift();
+            try {
+                if(job.valid && !job.valid()){ job.resolve(null); continue; }
+            } catch(error){ job.reject(error); continue; }
             this.starts.push(now);
             metrics.time("messageWait",now-job.queuedAt);
             metrics.count("messages");
@@ -71,6 +74,6 @@ class MessageBudget {
 }
 let budget;
 function enable(){budget??=new MessageBudget(config.MESSAGE_BUDGET);}
-function run(send,priority){return budget?budget.run(send,priority):send();}
+function run(send,priority,valid){return budget?budget.run(send,priority,valid):send();}
 const waiting=()=>budget?.queue.length||0;
 module.exports={enable,run,waiting,MessageBudget,crowded,beginEnding,deferCleanup};

@@ -38,7 +38,7 @@ const option = (key, fallback) => {
 };
 const menuIcons = {
     start:"bat",scoring:"score",protection:"captain",shots:"6",catches:"gloves",
-    host:"settings",captain:"cap",scout:"scout",match:"bowl",team:"switch",afk:"break",
+    theme:"jersey",host:"settings",captain:"cap",scout:"scout",match:"bowl",team:"switch",afk:"break",
     modes:"bots",cups:"award",records:"stats",leaderboards:"award",ranking:"stats",
     commands:"score",trouble:"settings",overview:"score",batting:"willow",bowling:"bowl",
     fielding:"gloves",pressure:"6",form:"stats",awards:"award",ranks:"award",

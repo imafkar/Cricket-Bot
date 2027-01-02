@@ -69,7 +69,7 @@ function lobbyCard(lobby, images = true) {
         side, code: codes[side], name: teamName(lobby,side),
         players: teamOf(lobby,side).map((p,i)=>({
             n:i+1+(side==="B"?lobby.teamA.length:0), name:p.name, isBot:p.isBot,
-            role:ROLE_INFO[p.role]?.name || "–", captain:p.id===captainOf(lobby,side)
+            roleKey:p.role, role:ROLE_INFO[p.role]?.name || "–", captain:p.id===captainOf(lobby,side)
         }))
     }));
     const duel = lobby.mode === "duel";
@@ -86,7 +86,7 @@ function lobbyCard(lobby, images = true) {
         : !ready.toss ? "Host or captain, toss the coin"
         : lobby.quick ? "Starting match" : "Ready to start";
     const mode = lobby.mode || "classic";
-    return withImage(images && draw("lobbyImage",[{mode,teams,overs:lobby.overs,toss,status}],lobby), image => {
+    return withImage(images && draw("lobbyImage",[{mode,teams,overs:lobby.overs,toss,status,theme:lobby.theme}],lobby), image => {
         const marks=["A","B"].filter(s=>require("../systems/preparation").ready(lobby,s));
         const description = "Host <@"+lobby.hostId+">"+(lobby.started?"":" · Closes "+f.relative(lobby.expiresAt))
             +(lobby.teamSize&&!lobby.started?"\nTarget · "+lobby.teamSize+"v"+lobby.teamSize:"")
@@ -202,7 +202,7 @@ function board(lobby, completed = null, pair = null) {
     const strip = completed || inn.over.marks.length ? over.current(inn) : null;
     const codes = teamCodes(lobby);
     return {
-        label: label(lobby), side: inn.batting, team: teamName(lobby, inn.batting),
+        theme:lobby.theme, completed:Boolean(completed), label: label(lobby), side: inn.batting, team: teamName(lobby, inn.batting),
         code: codes[inn.batting], opponentCode: codes[inn.bowling],
         opponent: teamName(lobby, inn.bowling), wide: config.WIDE_SCORE_STRIP,
         score: `${inn.score}/${inn.wickets}`, overs: f.overs(inn.balls), of: match.maxOvers,
@@ -364,7 +364,7 @@ const GIFS = Object.fromEntries(["caught", "keeper", "bowled"].flatMap(kind => {
 function batterBanner(lobby, inn, id, how) {
     const { runs, balls } = inn.stats[id];
     return {
-        name: findPlayer(lobby,id).name, isBot: findPlayer(lobby,id).isBot, runs, balls, how, side: inn.batting,
+        theme:lobby.theme, name: findPlayer(lobby,id).name, isBot: findPlayer(lobby,id).isBot, runs, balls, how, side: inn.batting,
         code: teamCodes(lobby)[inn.batting], team: teamName(lobby,inn.batting),
         rate: balls ? f.strikeRate(runs,balls) : "–"
     };
@@ -382,10 +382,12 @@ function chanceLine(summary,c){
         return p?(p.isBot?"◆ ":"")+f.safe(p.name,18)+(p.role==="wk"&&id===c.fielderId?" (wk)":""):"—";
     };
     const action=c.caught?"caught":c.miss==="fielder"?"missed":"dropped";
-    const detail=c.fielderId?who(c.fielderId)+" "+action+" "+who(c.batterId):"No fielder · "+who(c.batterId);
+    const timeout=c.miss==="both"&&!c.caught;
+    const detail=timeout?who(c.batterId)+" · Assigned "+who(c.fielderId):
+        c.fielderId?who(c.fielderId)+" "+action+" "+who(c.batterId):"No fielder · "+who(c.batterId);
     const miss=c.miss?" · "+({batter:"Batter AFK",both:"Both AFK",fielder:"Fielder AFK"})[c.miss]:"";
     return "**"+chanceBall(c.ball)+"**  "+detail+miss+"\n"+mark(c.shot,c.shot)+" → "+
-        (c.caught?"OUT":"+"+c.runs)+" · "+c.score+"/"+c.wickets+" · b "+who(c.bowlerId);
+        (c.caught||timeout?"OUT":"+"+c.runs)+" · "+c.score+"/"+c.wickets+" · b "+who(c.bowlerId);
 }
 function dropCard(lobby,inn,c){
     const field=activePlayer(lobby,c.fielderId),batter=activePlayer(lobby,c.batterId);
@@ -400,8 +402,10 @@ function fielding(summary,key,index,start=0){
     const inn=summary.innings[index],events=inn.chances||[];
     const taken=events.filter(c=>c.caught).length;
     const runs=events.reduce((n,c)=>n+c.runs,0);
-    const rate=events.length?(100*taken/events.length).toFixed(1)+"%":"—";
-    const lines=["**"+taken+" caught** · "+(events.length-taken)+" dropped · "+rate,
+    const timeouts=events.filter(c=>c.miss==="both"&&!c.caught).length;
+    const attempts=events.length-timeouts;
+    const rate=attempts?(100*taken/attempts).toFixed(1)+"%":"—";
+    const lines=["**"+taken+" caught** · "+(attempts-taken)+" dropped · "+rate+(timeouts?" · "+timeouts+" AFK out":""),
         events.length+" chances · "+runs+" runs from drops","",
         ...events.slice(start,start+5).map(c=>chanceLine(summary,c))];
     if(!events.length)lines.push(inn.chances?"No chances yet.":"Catch history unavailable for this innings.");
@@ -420,7 +424,7 @@ function fielding(summary,key,index,start=0){
 function wicketCard(lobby, inn, wicket, avatar = null, images=true) {
     const st = inn.stats[wicket.batterId], batter = findPlayer(lobby, wicket.batterId);
     const fielder = findPlayer(lobby, wicket.fielderId), bowler = findPlayer(lobby, wicket.bowlerId);
-    const how = [
+    const how = wicket.how==="AFK" ? wicket.text : [
         fielder && `Caught by ${catcherName(fielder)}`,
         bowler && `Bowled by ${bowler.name}`
     ].filter(Boolean).join(" · ") || (wicket.how==="Retired out"?"Retired out (AFK)":"Timed out");
@@ -428,6 +432,8 @@ function wicketCard(lobby, inn, wicket, avatar = null, images=true) {
     facts.creditBot = (fielder || bowler)?.isBot;
     if (fielder && bowler) facts.catchCredit = { fielder: fielder.name, keeper: fielder.role === "wk", bowler: bowler.name, fielderBot: fielder.isBot, bowlerBot: bowler.isBot };
     const score = `${wicket.score}/${wicket.wicket}`;
+    facts.score=score;
+    facts.over=wicket.over;
     const text = embed(`☝️ OUT!  ${f.safe(batter.name)}  ${st.runs} (${st.balls})`, `**${f.safe(how, 120)}**\n${f.safe(facts.team, 30)} **${score}** · SR ${facts.rate}`, C.wicket);
     return withImage(images && withImage(avatar, bytes => draw("wicketImage",[facts,bytes])), image => {
         if (!image) {
@@ -438,7 +444,9 @@ function wicketCard(lobby, inn, wicket, avatar = null, images=true) {
         }
         const files = [png(image,fileName(image,"wicket"), `Out! ${batter.name} ${st.runs} off ${st.balls}. ${how}. ${facts.team} ${score}. Strike rate ${facts.rate}`)];
         const embeds = [new EmbedBuilder().setColor(C.wicket).setImage(link(image,"wicket"))];
-        if(fielder){
+        if(wicket.how==="AFK"){
+            embeds[0].setTitle("OUT · "+chanceBall(inn.balls)+" · "+score+" · Both AFK");
+        } else if(fielder){
             const c=inn.chances?.at(-1);
             const afk=c?.miss==="both"?" · Both AFK":c?.miss==="batter"?" · Batter AFK":"";
             embeds[0].setTitle("CAUGHT · "+chanceBall(inn.balls)+" · "+score+afk);
@@ -583,7 +591,7 @@ function summarise(lobby) {
     const players = {};
     for (const p of participants(lobby)) players[p.id] = { name: p.name, isBot: p.isBot, role: p.role, side:participantSide(lobby,p.id) };
     return {
-        teams: { A: lobby.teamAName, B: lobby.teamBName }, codes: teamCodes(lobby), players, overs: match.maxOvers, superOver: match.superOver || lobby.mode === "sprint", mode: lobby.mode, uid: lobby.id,
+        theme:lobby.theme, teams: { A: lobby.teamAName, B: lobby.teamBName }, codes: teamCodes(lobby), players, overs: match.maxOvers, superOver: match.superOver || lobby.mode === "sprint", mode: lobby.mode, uid: lobby.id,
         live: !match.result, result: match.result?.text || null, winner: match.result?.winner || null,
         target: match.target, potm: match.result ? engine.playerOfMatch(lobby, match) : null, innings: match.innings
     };
@@ -630,7 +638,7 @@ function scorecard(summary, page, key, images = true) {
     const components = groups.map(group => row(...group.map(([id, label, icon]) =>
         button(`sc:${key}:${id}`, label, id === page ? ButtonStyle.Primary : ButtonStyle.Secondary, { icon, disabled: id === page }))));
     if(page==="sum")components.push(row(button("sc:"+key+":field"+(summary.innings.length-1)+"-0","Fielding",ButtonStyle.Secondary,{icon:"gloves"})));
-    if (page === "so") summary = summary.deciders.at(-1);
+    if (page === "so") summary = {...summary.deciders.at(-1),theme:summary.theme};
     const index = page.endsWith("2") ? 1 : 0;
     const bowling = page.startsWith("b");
     const method = page==="sum" || page==="so" ? "resultImage" : page==="stats" ? "statsImage" : bowling ? "bowlingImage" : "inningsImage";

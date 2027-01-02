@@ -12,10 +12,11 @@ const handlers = {
     async stats({ message, user, args }) {
         if (!db.available()) return notice(message, OFF);
         const other = message.mentions.users.first();
-        const who = other ? userFrom({ user: other, member: message.mentions.members?.get?.(other.id) }) : user;
+        const who = other ? userFrom({ user: other }) : user;
         const scope = args.map(a=>a.toLowerCase()).find(a=>["practice","ranked"].includes(a)) || "all";
         const c = db.career(message.guild.id,who.id,scope);
         if(c && scope!=="practice")c.careerRank=db.careerEntry(message.guild.id,who.id);
+        who.theme=db.displayTheme(message.guild.id,who.id)||db.displayTheme(message.guild.id);
         const card = await views.statsCard(who,c,scope,attachments(message));
         try { return await send(message,card); }
         catch(error) {

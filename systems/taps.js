@@ -18,39 +18,60 @@ const REFUSED = new Set([10008, 40005, 50013, 50035]);
 function remember(i, ack) {
     const id = i.message?.id;
     if (!i.token || !id) return ack;
-    const tap = { i, ack, at: Date.now() };
+    // Keep at most one confirmed interaction for this exact message while
+    // Discord accepts a newer pick. Never chain old interaction objects.
+    const old = taps.get(id);
+    const tap = { i, ack, at: Date.now(), prior: old?.ready ? old : old?.prior };
     taps.delete(id);
     taps.set(id, tap);
-    ack.catch(() => { if (taps.get(id) === tap) taps.delete(id); });
+    ack.then(() => {
+        tap.ready = true;
+        tap.prior = null;
+        const latest=taps.get(id);
+        if(latest && !latest.ready && latest!==tap && tap.at>= (latest.prior?.at ?? 0))latest.prior=tap;
+    }, () => {
+        if(taps.get(id)!==tap)return;
+        if(usable(tap.prior))taps.set(id,tap.prior);
+        else forget(id);
+    });
     for (const [key, old] of taps) {
         if (Date.now() - old.at < TOKEN_MS) break;
         taps.delete(key);
     }
     return ack;
 }
+const usable = tap => tap && Date.now()-tap.at < TOKEN_MS;
+const preferred = tap => usable(tap?.prior) ? tap.prior : tap;
 const forget = id => { taps.delete(id); };
 
 /** Returns the edited message, or null when the normal route should be used instead. */
-async function edit(id, payload) {
-    const tap = taps.get(id);
+async function edit(id, payload, reuse=false) {
+    const tap = reuse ? preferred(taps.get(id)) : taps.get(id);
     if (!tap) return null;
     if (Date.now() - tap.at >= TOKEN_MS) { forget(id); return null; }
     try {
         await tap.ack;
+        // Refresh a queued deadline or discard a superseded clock edit after ACK.
+        if (typeof payload === "function") {
+            payload = payload();
+            if (!payload) return null;
+        }
         const { body, files } = await MessagePayload.create(tap.i, { ...payload, attachments: payload.attachments && [...payload.attachments] }).resolveBody().resolveFiles();
         metrics.count("free");
         const message = await rest.patch(Routes.webhookMessage(tap.i.applicationId, tap.i.token), { body, files, auth: false });
         return { id: message.id, attachments: (message.attachments || []).map(a => ({ id: a.id, name: a.filename, url: a.url })) };
     } catch (error) {
         if (REFUSED.has(error?.code) || error?.status === 413) throw error;
-        if (taps.get(id) === tap) forget(id);
+        const latest=taps.get(id);
+        if(latest===tap)forget(id);
+        else if(latest?.prior===tap)latest.prior=null;
         return null;
     }
 }
 
 /** Deletes a tapped card without using the bot's own request limit. False means use the normal route. */
 async function remove(id) {
-    const tap = taps.get(id);
+    const tap = preferred(taps.get(id));
     forget(id);
     if (!tap || Date.now() - tap.at >= TOKEN_MS) return false;
     try {
@@ -86,6 +107,6 @@ async function receipt(i, content) {
     }
 }
 
-const has = id => taps.has(id);
+const has = id => Boolean(usable(taps.get(id)));
 
 module.exports = { rest, remember, forget, has, edit, remove, receipt };

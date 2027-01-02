@@ -51,7 +51,12 @@ async function slowly(i, work) {
     if (result?.error) await i.followUp({ content: result.error, flags: MessageFlags.Ephemeral });
 }
 
+function personal(i,summary){
+    const theme=db.displayTheme(i.guildId,i.user.id);
+    return theme?{...summary,theme}:summary;
+}
 const groups = {
+    theme: (i,args,ctx)=>require("./theme").handle(i,args,ctx),
     pref: (i,args,ctx)=>require("./preferences").handle(i,args,ctx),
     prep: (i,args,ctx)=>require("./preparation").handle(i,args,ctx),
     sub: (i,args,ctx)=>require("./team").respond(i,args,ctx),
@@ -120,7 +125,7 @@ const groups = {
         }
         if (action === "resume") return slowly(i, () => actions.resume(lobby, user));
         if (action === "score" || action === "analysis") {
-            const summary = views.summarise(lobby);
+            const summary = personal(i,views.summarise(lobby));
             return updateGraphic(i, images=>views.scorecard(summary, action === "analysis" ? "sum" : String(summary.innings.length), "live", images),true);
         }
         if (action === "captain") {
@@ -165,6 +170,7 @@ const groups = {
         if (!summary) return whisper(i, "I can't find that scorecard any more. Try `-history`.");
         // Turning a page updates the scorecard. Opening one from another card shows a private copy.
         const isScorecard = i.message.embeds?.[0]?.author?.name?.includes("SCORECARD");
+        if(!isScorecard||i.message.flags?.has?.(MessageFlags.Ephemeral))summary=personal(i,summary);
         return updateGraphic(i,async images=>({attachments:[],files:[],...await views.scorecard(summary,page,key,images)}),!isScorecard);
     },
     async innings(i,[id,index,page],{lobby}){
@@ -201,7 +207,7 @@ const groups = {
         if (!["all","ranked","practice"].includes(scope) || !db.available()) return whisper(i,"Stats are unavailable.");
         const author=i.message.embeds[0]?.author;
         if (!author) return whisper(i,"Open a new profile with `-stats`.");
-        const who={id,name:author.name,avatar:author.iconURL || author.icon_url};
+        const who={id,theme:db.displayTheme(i.guildId,id)||db.displayTheme(i.guildId),name:author.name,avatar:author.iconURL || author.icon_url};
         let c;
         return updateGraphic(i,images=>{
             if(c===undefined){
@@ -217,7 +223,7 @@ const groups = {
         let summary;
         return updateGraphic(i,images=>{
             summary??=db.getMatch(i.guildId,Number(i.values[0]));
-            return summary ? views.scorecard(summary,"sum",i.values[0],images) : {content:"I can't find that match any more."};
+            return summary ? views.scorecard(personal(i,summary),"sum",i.values[0],images) : {content:"I can't find that match any more."};
         },true);
     }
 };

@@ -66,6 +66,9 @@ client.once(Events.ClientReady, async () => {
         if (!store.isCurrent(lobby)) return;
         await setup.restore(lobby).catch(error => console.error("Could not restore a match:", error));
     }));
+    if (ready) require("./systems/leaderboardNames").migrateUsernames(client.users)
+        .then(counts => console.log("Leaderboard usernames", counts))
+        .catch(error => console.warn("Leaderboard username migration interrupted. Will resume on restart.", error.code || error.name));
 });
 
 const handleDM = require("./systems/dm");
